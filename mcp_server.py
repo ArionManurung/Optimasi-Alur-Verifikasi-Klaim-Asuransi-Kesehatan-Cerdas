@@ -1,29 +1,34 @@
-from mcp.server.fastmcp import FastMCP
-from pydantic import Field
+"""
+Server Alat Bisnis FastMCP untuk Orkestrasi Verifikasi Klaim Asuransi Allianz.
+Terhubung ke database operasional SQLite (data/klaim.db) serta mesin rute UCS.
+"""
+
+from __future__ import annotations
+
 import heapq
 import re
+import sqlite3
+from pathlib import Path
+from typing import Any, Optional
+
+try:
+    from mcp.server.mcpserver import MCPServer as FastMCP
+except ImportError:  # Fallback untuk mcp < 2.0
+    from mcp.server.fastmcp import FastMCP
+from pydantic import Field
 
 mcp = FastMCP("AllianzClaimTools")
 
-# Simulasi Database Operasional Klaim (mengacu pada data di app.py Milestone 1)
-DB_KLAIM = {
-    "CL-2026-0487": {
-        "nasabah": "Siti Nurhaliza",
-        "jenis": "Kesehatan",
-        "status": "Dalam Proses",
-        "polis_aktif": True,
-        "limit_tahunan": 50000000,
-        "klaim_diajukan": 12500000,
-    },
-    "CL-2026-0472": {
-        "nasabah": "Budi Santoso",
-        "jenis": "Kesehatan",
-        "status": "Disetujui - Siap Pencairan",
-        "polis_aktif": True,
-        "limit_tahunan": 100000000,
-        "klaim_diajukan": 8000000,
-    },
-}
+PROJECT_ROOT = Path(__file__).resolve().parent
+DB_PATH = PROJECT_ROOT / "data" / "klaim.db"
+CLAIM_ID_PATTERN = re.compile(r"^CL-\d{4}-\d{4}$")
+
+INITIAL_KLAIM_SEED = [
+    ("CL-2026-0487", "Siti Nurhaliza", "Kesehatan", "Dalam Proses", 1, 50_000_000, 12_500_000),
+    ("CL-2026-0472", "Budi Santoso", "Kesehatan", "Disetujui - Siap Pencairan", 1, 100_000_000, 8_000_000),
+    ("CL-2026-0485", "Maria Febriani", "Rawat Inap", "Audit Fraud", 1, 75_000_000, 24_000_000),
+    ("CL-2026-0484", "Rizky Hidayat", "Kesehatan", "Selesai", 1, 30_000_000, 4_500_000),
+]
 
 GRAPH_ALLIANZ = {
     "Pengajuan": {"Cek_Polis": 5, "Verifikasi_RS": 15},
@@ -35,78 +40,159 @@ GRAPH_ALLIANZ = {
 }
 
 
+def _get_db_connection() -> sqlite3.Connection:
+    """Membuka koneksi SQLite dan memastikan tabel klaim terinisialisasi."""
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH))
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS klaim (
+            no_klaim TEXT PRIMARY KEY,
+            nasabah TEXT NOT NULL,
+            jenis TEXT NOT NULL,
+            status TEXT NOT NULL,
+            polis_aktif INTEGER NOT NULL,
+            limit_tahunan INTEGER NOT NULL,
+            klaim_diajukan INTEGER NOT NULL
+        )
+        """
+    )
+    count = conn.execute("SELECT COUNT(*) FROM klaim").fetchone()[0]
+    if count == 0:
+        conn.executemany(
+            """
+            INSERT INTO klaim (no_klaim, nasabah, jenis, status, polis_aktif, limit_tahunan, klaim_diajukan)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            INITIAL_KLAIM_SEED,
+        )
+    conn.commit()
+    return conn
+
+
+def _validate_no_klaim(no_klaim: Any) -> Optional[str]:
+    """Memvalidasi format nomor klaim CL-YYYY-XXXX; mengembalikan nomor bersih atau None."""
+    if not isinstance(no_klaim, str):
+        return None
+    cleaned = no_klaim.strip().upper()
+    if not CLAIM_ID_PATTERN.match(cleaned):
+        return None
+    return cleaned
+
+
+def _fetch_klaim(no_klaim: str) -> Optional[dict[str, Any]]:
+    """Mengambil satu record klaim dari SQLite berdasarkan no_klaim."""
+    with _get_db_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT no_klaim, nasabah, jenis, status, polis_aktif, limit_tahunan, klaim_diajukan
+            FROM klaim
+            WHERE no_klaim = ?
+            """,
+            (no_klaim,),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "nasabah": row["nasabah"],
+        "jenis": row["jenis"],
+        "status": row["status"],
+        "polis_aktif": bool(row["polis_aktif"]),
+        "limit_tahunan": int(row["limit_tahunan"]),
+        "klaim_diajukan": int(row["klaim_diajukan"]),
+    }
+
+
 @mcp.tool()
 def cek_status_klaim(
     no_klaim: str = Field(..., description="Nomor klaim dengan format CL-YYYY-XXXX, contoh: CL-2026-0487")
-) -> dict:
-    """Mengecek status pemrosesan klaim, status polis, dan nominal pengajuan dari database."""
+) -> dict[str, Any]:
+    """Mengecek status pemrosesan klaim, status polis, dan nominal pengajuan dari database SQLite."""
     try:
-        if not isinstance(no_klaim, str) or not re.match(r"^CL-\d{4}-\d{4}$", no_klaim.strip()):
+        cleaned_id = _validate_no_klaim(no_klaim)
+        if not cleaned_id:
             return {
                 "status": "error",
-                "message": "Format no_klaim tidak valid. Gunakan format 'CL-YYYY-XXXX' (contoh: CL-2026-0487)."
+                "message": "Format no_klaim tidak valid. Gunakan format 'CL-YYYY-XXXX' (contoh: CL-2026-0487).",
             }
 
-        data = DB_KLAIM.get(no_klaim.strip())
+        data = _fetch_klaim(cleaned_id)
         if not data:
-            return {"status": "not_found", "message": f"Data klaim {no_klaim} tidak ditemukan di database."}
+            return {"status": "not_found", "message": f"Data klaim {cleaned_id} tidak ditemukan di database."}
 
-        return {"status": "success", "no_klaim": no_klaim, "data": data}
-    except Exception as e:
-        return {"status": "error", "message": f"Kesalahan internal database: {str(e)}"}
+        return {"status": "success", "no_klaim": cleaned_id, "data": data}
+    except Exception as exc:
+        return {"status": "error", "message": f"Kesalahan internal database: {exc}"}
 
 
 @mcp.tool()
 def hitung_estimasi_manfaat(
     no_klaim: str = Field(..., description="Nomor klaim format CL-YYYY-XXXX"),
-    persentase_tanggungan: float = Field(..., description="Persentase tanggungan polis (0.0 hingga 1.0, misal 0.8 untuk 80%)")
-) -> dict:
+    persentase_tanggungan: float = Field(
+        ...,
+        gt=0.0,
+        le=1.0,
+        description="Persentase tanggungan polis (0.01 hingga 1.0, misal 0.8 untuk 80%)",
+    ),
+) -> dict[str, Any]:
     """Menghitung nominal manfaat klaim yang dapat dicairkan berdasarkan limit polis."""
     try:
-        if not (0.0 < persentase_tanggungan <= 1.0):
+        cleaned_id = _validate_no_klaim(no_klaim)
+        if not cleaned_id:
             return {
                 "status": "error",
-                "message": "persentase_tanggungan harus bernilai antara 0.01 dan 1.0 (misal: 0.8 untuk 80%)."
+                "message": "Format no_klaim tidak valid. Gunakan format 'CL-YYYY-XXXX' (contoh: CL-2026-0487).",
             }
 
-        data = DB_KLAIM.get(no_klaim.strip())
+        if not isinstance(persentase_tanggungan, (int, float)) or not (0.0 < float(persentase_tanggungan) <= 1.0):
+            return {
+                "status": "error",
+                "message": "persentase_tanggungan harus bernilai antara 0.01 dan 1.0 (misal: 0.8 untuk 80%).",
+            }
+
+        data = _fetch_klaim(cleaned_id)
         if not data:
-            return {"status": "not_found", "message": f"Klaim {no_klaim} tidak ditemukan."}
+            return {"status": "not_found", "message": f"Klaim {cleaned_id} tidak ditemukan."}
 
         if not data["polis_aktif"]:
             return {"status": "rejected", "message": "Polis tidak aktif, manfaat tidak dapat dicairkan."}
 
-        nominal_cover = min(data["klaim_diajukan"] * persentase_tanggungan, data["limit_tahunan"])
+        nominal_cover = min(data["klaim_diajukan"] * float(persentase_tanggungan), data["limit_tahunan"])
         return {
             "status": "success",
-            "no_klaim": no_klaim,
+            "no_klaim": cleaned_id,
             "klaim_diajukan": data["klaim_diajukan"],
+            "limit_tahunan": data["limit_tahunan"],
+            "persentase_tanggungan": float(persentase_tanggungan),
             "estimasi_pencairan": int(nominal_cover),
         }
-    except Exception as e:
-        return {"status": "error", "message": f"Gagal menghitung manfaat: {str(e)}"}
+    except Exception as exc:
+        return {"status": "error", "message": f"Gagal menghitung manfaat: {exc}"}
 
 
 @mcp.tool()
 def hitung_rute_ucs(
     tahap_awal: str = Field(..., description="Node awal (contoh: 'Pengajuan')"),
-    tahap_tujuan: str = Field(..., description="Node tujuan (contoh: 'Pencairan')")
-) -> dict:
+    tahap_tujuan: str = Field(..., description="Node tujuan (contoh: 'Pencairan')"),
+) -> dict[str, Any]:
     """Menghitung rute verifikasi klaim tercepat menggunakan algoritma Uniform Cost Search (UCS)."""
     try:
-        if tahap_awal not in GRAPH_ALLIANZ or tahap_tujuan not in GRAPH_ALLIANZ:
+        start = tahap_awal.strip() if isinstance(tahap_awal, str) else ""
+        goal = tahap_tujuan.strip() if isinstance(tahap_tujuan, str) else ""
+        if start not in GRAPH_ALLIANZ or goal not in GRAPH_ALLIANZ:
             valid_nodes = list(GRAPH_ALLIANZ.keys())
             return {
                 "status": "error",
-                "message": f"Node tidak valid. Pilihan node yang tersedia: {valid_nodes}"
+                "message": f"Node tidak valid. Pilihan node yang tersedia: {valid_nodes}",
             }
 
-        pq = [(0, [tahap_awal])]
-        visited = set()
+        pq: list[tuple[int, list[str]]] = [(0, [start])]
+        visited: set[str] = set()
         while pq:
             cost, path = heapq.heappop(pq)
             node = path[-1]
-            if node == tahap_tujuan:
+            if node == goal:
                 return {"status": "success", "rute_optimal": " -> ".join(path), "total_waktu_menit": cost}
             if node not in visited:
                 visited.add(node)
@@ -115,8 +201,8 @@ def hitung_rute_ucs(
                         heapq.heappush(pq, (cost + weight, path + [neighbor]))
 
         return {"status": "not_found", "message": "Rute tidak ditemukan."}
-    except Exception as e:
-        return {"status": "error", "message": f"Gagal menjalankan UCS: {str(e)}"}
+    except Exception as exc:
+        return {"status": "error", "message": f"Gagal menjalankan UCS: {exc}"}
 
 
 if __name__ == "__main__":

@@ -1,125 +1,80 @@
-# Tugas 01 Milestone 1: Optimasi Alur Verifikasi Klaim Asuransi dengan Uniform Cost Search
+# Optimasi Alur Verifikasi Klaim Asuransi Kesehatan Cerdas (Allianz Claim AI Copilot)
 
-Program ini mencari jalur tercepat pada alur verifikasi klaim asuransi Allianz menggunakan algoritma Uniform Cost Search (UCS), mulai dari tahap pengajuan klaim sampai pencairan dana.
+Repositori ini mengintegrasikan alur kerja proyek **10S3001 – Kecerdasan Buatan (+P)** hingga **Tugas 4 (Milestone 4)**: **Orkestrasi Agen Cerdas (LLM + RAG ChromaDB + Model Context Protocol / MCP)**.
 
-## Deskripsi Masalah
+---
 
-Proses klaim asuransi tidak selalu berjalan lurus dari satu tahap ke tahap berikutnya. Satu klaim bisa melewati beberapa jalur yang berbeda, dan setiap jalur memakan waktu yang berbeda pula.
+## Arsitektur Sistem (Milestone 4)
 
-Alur proses dimodelkan sebagai graf berbobot tak berarah:
+1. **LLM & ReAct Agent Loop ([agent_core.py](agent_core.py))**
+   - Menggunakan SDK resmi `google-genai` (utama `gemini-2.5-flash` dengan fallback otomatis ke `gemini-3.5-flash` / `gemini-3.5-flash-lite` bila model tidak tersedia atau kuota harian habis).
+   - Menjalankan siklus otonom **Thought → Action → Observation → Final Answer** dengan `stop_sequences=["Observation:"]`, prioritas eksekusi `Action` di atas draf jawaban prematur, serta mekanisme *self-correction* saat parameter alat salah.
+2. **RAG Vector Knowledge Base ([seed_chroma.py](seed_chroma.py) & `data/`)**
+   - Menggunakan **ChromaDB** (`knowledge_base_klaim_asuransi`, metrik `cosine`) berisi **205 chunk** dari korpus SOP klaim asuransi kesehatan (Milestone 3).
+   - Fungsi `cari_sop_internal` memakai model `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, menyertakan tag sitasi `[Sumber: ... | Bagian: ...]`, dan menerapkan ambang batas *Out-of-Domain* (`OOD_THRESHOLD = 0.50`) untuk penolakan aman (*safe refusal*).
+3. **Server Alat Bisnis MCP ([mcp_server.py](mcp_server.py))**
+   - Berbasis standar **Model Context Protocol** (`MCPServer` / `FastMCP` kompatibel `mcp 2.x` & `1.x`) melalui transport `stdio`.
+   - Terhubung ke database **SQLite** (`data/klaim.db`) dan menyediakan 3 tool dengan validasi Pydantic + regex ketat:
+     - `cek_status_klaim(no_klaim)` — validasi format `CL-YYYY-XXXX` & query SQLite.
+     - `hitung_estimasi_manfaat(no_klaim, persentase_tanggungan)` — validasi format klaim, `0 < persentase_tanggungan <= 1.0`, status polis aktif, dan batas limit tahunan.
+     - `hitung_rute_ucs(tahap_awal, tahap_tujuan)` — menghitung rute verifikasi klaim tercepat berbasis algoritma **Uniform Cost Search** (Milestone 1).
+4. **Dashboard Interaktif ([app.py](app.py)) & Skrip Uji Coba ([main.py](main.py))**
+   - [main.py](main.py) menjalankan 3 skenario pengujian (Multi-Langkah RAG+MCP, Self-Correction, Penolakan Aman OOD) dan menyimpan jejak penalaran ke [transkrip_uji_coba_m4.txt](transkrip_uji_coba_m4.txt).
+   - [app.py](app.py) menyediakan antarmuka web Streamlit dengan menu **Dashboard**, **Data Klaim (SQLite + SOP)**, dan **AI Copilot**.
 
-- Node: tahapan proses klaim (Pengajuan, Cek Polis, Verifikasi RS, Audit Fraud, Persetujuan, Pencairan)
-- Edge: kemungkinan perpindahan antar tahapan
-- Bobot: estimasi waktu proses dalam satuan menit
+---
 
-Tujuan program adalah menemukan rangkaian tahapan dari Pengajuan ke Pencairan dengan total waktu paling kecil.
+## Cara Menjalankan Proyek
 
-## Struktur Graf
-
-| Dari | Ke | Waktu (menit) |
-|---|---|---|
-| Pengajuan | Cek_Polis | 5 |
-| Pengajuan | Verifikasi_RS | 15 |
-| Cek_Polis | Audit_Fraud | 10 |
-| Verifikasi_RS | Audit_Fraud | 5 |
-| Verifikasi_RS | Persetujuan | 20 |
-| Audit_Fraud | Persetujuan | 10 |
-| Persetujuan | Pencairan | 5 |
-
-Graf disimpan dalam bentuk adjacency list menggunakan dictionary bersarang:
-
-```python
-graph_allianz = {
-    'Pengajuan':     {'Cek_Polis': 5, 'Verifikasi_RS': 15},
-    'Cek_Polis':     {'Pengajuan': 5, 'Audit_Fraud': 10},
-    'Verifikasi_RS': {'Pengajuan': 15, 'Audit_Fraud': 5, 'Persetujuan': 20},
-    'Audit_Fraud':   {'Cek_Polis': 10, 'Verifikasi_RS': 5, 'Persetujuan': 10},
-    'Persetujuan':   {'Verifikasi_RS': 20, 'Audit_Fraud': 10, 'Pencairan': 5},
-    'Pencairan':     {'Persetujuan': 5}
-}
+### 1. Sinkronisasi Dependensi
+```powershell
+uv sync
 ```
 
-## Visualisasi Graf
-
-Jalur optimal hasil UCS ditandai dengan warna oranye.
-
-![Graf Alur Verifikasi Klaim Allianz](graph_alianz.png)
-
-## Algoritma Uniform Cost Search
-
-UCS adalah algoritma pencarian uninformed yang selalu mengembangkan node dengan biaya kumulatif terkecil terlebih dahulu. Selama semua bobot bernilai non-negatif, UCS dijamin menemukan solusi yang optimal.
-
-Langkah kerja algoritma pada program ini:
-
-1. Masukkan node awal ke priority queue dengan biaya 0.
-2. Ambil elemen dengan biaya terkecil dari antrean menggunakan `heapq.heappop`.
-3. Jika node terakhir pada jalur sudah sama dengan node tujuan, kembalikan biaya dan jalurnya.
-4. Jika node belum pernah dikunjungi, tandai sebagai visited, lalu masukkan semua tetangganya ke antrean dengan biaya baru sebesar biaya sekarang ditambah bobot edge.
-5. Ulangi sampai antrean kosong. Jika antrean habis tanpa menemukan tujuan, kembalikan nilai tak hingga.
-
-Struktur data yang digunakan:
-
-| Komponen | Implementasi | Kegunaan |
-|---|---|---|
-| Priority queue | `heapq` (min-heap) | Memproses jalur dengan biaya terkecil lebih dulu |
-| Visited set | `set()` | Mencegah node diproses berulang dan menghindari siklus |
-| Jalur | `list` | Menyimpan rangkaian node yang sudah ditempuh |
-
-Kompleksitas waktu O(E log V) dan kompleksitas ruang O(V), dengan V adalah jumlah node dan E adalah jumlah edge.
-
-## Penelusuran Eksekusi
-
-| Langkah | Node dikembangkan | Biaya kumulatif | Isi antrean setelahnya |
-|---|---|---|---|
-| 1 | Pengajuan | 0 | (5, Cek_Polis), (15, Verifikasi_RS) |
-| 2 | Cek_Polis | 5 | (15, Audit_Fraud), (15, Verifikasi_RS) |
-| 3 | Audit_Fraud | 15 | (15, Verifikasi_RS), (20, Verifikasi_RS), (25, Persetujuan) |
-| 4 | Verifikasi_RS | 15 | (20, Verifikasi_RS), (25, Persetujuan), (35, Persetujuan) |
-| 5 | Persetujuan | 25 | (30, Pencairan), (35, Persetujuan) |
-| 6 | Pencairan | 30 | Tujuan tercapai |
-
-Jalur alternatif melalui Verifikasi_RS membutuhkan 15 + 5 + 10 + 5 = 35 menit, sehingga tidak terpilih sebagai jalur optimal.
-
-## Cara Menjalankan
-
-Program utama hanya menggunakan modul bawaan Python yaitu `heapq`, sehingga tidak memerlukan instalasi library tambahan.
-
-```bash
-python Alianz.py
+### 2. Mengisi Basis Pengetahuan ChromaDB (Opsional — juga otomatis berjalan saat agent dipanggil)
+```powershell
+uv run python seed_chroma.py
 ```
 
-Untuk membuat ulang gambar graf, diperlukan dua library tambahan:
-
-```bash
-pip install networkx matplotlib
-python visualisasi_graph.py
+### 3. Mengatur `GEMINI_API_KEY`
+```powershell
+$env:GEMINI_API_KEY="MASUKKAN_API_KEY_GEMINI_ANDA"
 ```
 
-## Contoh Output
-
+### 4. Menjalankan Uji Coba 3 Skenario ReAct & Menghasilkan Transkrip
+```powershell
+uv run python main.py
 ```
-Jalur Optimal : Pengajuan -> Cek_Polis -> Audit_Fraud -> Persetujuan -> Pencairan
-Total Waktu   : 30 Menit
+Hasil lengkap akan tersimpan di `transkrip_uji_coba_m4.txt`.
+
+### 5. Menjalankan Dashboard Web Streamlit
+```powershell
+uv run streamlit run app.py
 ```
 
-Jalur tersebut menyelesaikan proses klaim dalam waktu 30 menit, yang merupakan waktu tercepat dari seluruh kemungkinan jalur yang ada.
-
-## Struktur Proyek
-
+### 6. Menjalankan Pengujian Otomatis (`pytest`)
+```powershell
+uv run pytest tests/test_milestone4.py -v
 ```
+
+---
+
+## Struktur File Utama
+
+```text
 Tugas01_Milestone1/
-├── Alianz.py              # Program utama: definisi graf dan implementasi UCS
-├── visualisasi_graph.py   # Skrip pembuat gambar graf
-├── graph_alianz.png       # Hasil visualisasi graf
-├── pyproject.toml         # Konfigurasi proyek
-├── .python-version        # Versi Python yang digunakan
-├── .gitignore
-├── README.md
-└── src/
-    └── tugas01_milestone1/
-        └── __init__.py
+├── agent_core.py              # ReAct Agent Loop, RAG ChromaDB, dan MCP ClientSession
+├── mcp_server.py              # Server FastMCP/MCPServer + database SQLite (data/klaim.db)
+├── seed_chroma.py             # Seeding ChromaDB dari korpus SOP Milestone 3
+├── main.py                    # Runner 3 skenario uji & generator transkrip
+├── app.py                     # Dashboard & AI Copilot Streamlit
+├── transkrip_uji_coba_m4.txt  # Rekaman Thought-Action-Observation-Final Answer
+├── Alianz.py                  # Modul Milestone 1 (Uniform Cost Search)
+├── visualisasi_graph.py       # Visualisasi graf UCS (graph_alianz.png)
+├── data/
+│   ├── corpus/                # Dokumen SOP klaim kesehatan
+│   ├── chunks/                # Chunk SOP terstruktur (chunks.jsonl)
+│   └── embeddings/            # Vektor embedding SOP (embeddings.jsonl)
+└── tests/
+    └── test_milestone4.py     # Unit test MCP, SQLite, ChromaDB, dan parser ReAct
 ```
-
-## Kesimpulan
-
-Uniform Cost Search berhasil menemukan alur verifikasi klaim tercepat, yaitu Pengajuan, Cek_Polis, Audit_Fraud, Persetujuan, Pencairan dengan total waktu 30 menit. Hasil ini menunjukkan bahwa pemodelan alur kerja sebagai graf berbobot dapat membantu perusahaan asuransi menekan waktu tunggu nasabah tanpa melewatkan tahapan verifikasi yang wajib dilalui.

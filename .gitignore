@@ -1,0 +1,24 @@
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Generated local databases & artifacts
+data/chroma_db/
+data/klaim.db
+convergence_analysis.png
+sensitivity_analysis.png
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
