@@ -29,5 +29,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pypdf>=7.3.1",
     "reportlab>=5.1.0",
 ]
