@@ -205,5 +205,62 @@ def hitung_rute_ucs(
         return {"status": "error", "message": f"Gagal menjalankan UCS: {exc}"}
 
 
+@mcp.tool()
+def alokasi_jadwal_verifikator(
+    skala: str = Field(
+        default="kecil",
+        description="Skala masalah penjadwalan: 'kecil' (3 hari, 24 slot) atau 'besar' (7 hari, 84 slot)",
+    ),
+    metode: str = Field(
+        default="csp",
+        description="Algoritma optimasi Milestone 2: 'csp' (AC-3 + Backtracking MRV) atau 'ga' (Genetic Algorithm)",
+    ),
+) -> dict[str, Any]:
+    """Mengoptimasi penugasan staf verifikator klaim berdasarkan kualifikasi, eksklusivitas shift, dan batas beban kerja (Milestone 2)."""
+    try:
+        from src.tugas02_milestone2 import (
+            CSPSolver,
+            GASolver,
+            generate_allianz_problem_large,
+            generate_allianz_problem_small,
+        )
+
+        skala_clean = (skala or "kecil").strip().lower()
+        metode_clean = (metode or "csp").strip().lower()
+        if skala_clean not in {"kecil", "besar"}:
+            return {"status": "error", "message": "Parameter 'skala' harus 'kecil' atau 'besar'."}
+        if metode_clean not in {"csp", "ga"}:
+            return {"status": "error", "message": "Parameter 'metode' harus 'csp' atau 'ga'."}
+
+        problem = generate_allianz_problem_small() if skala_clean == "kecil" else generate_allianz_problem_large()
+        if metode_clean == "csp":
+            assignment, stats = CSPSolver(problem).solve(use_ac3=True)
+        else:
+            assignment, stats = GASolver(problem, pop_size=60, generations=40, random_seed=42).solve()
+
+        ringkasan = []
+        if assignment:
+            for var in sorted(assignment, key=lambda v: (v.day, v.shift, v.stage))[:12]:
+                staff = assignment[var]
+                ringkasan.append(f"Hari {var.day} {var.shift} | {var.stage}: {staff.name} ({staff.id})")
+
+        return {
+            "status": "success" if stats.get("solved") else "unfeasible",
+            "skala": skala_clean,
+            "metode": metode_clean.upper(),
+            "total_variabel": len(problem.variables),
+            "jumlah_staf": len(problem.all_staff),
+            "waktu_eksekusi_ms": stats.get("execution_time_ms"),
+            "detail_metrik": {
+                k: v
+                for k, v in stats.items()
+                if k not in {"history_best_fitness", "history_mean_fitness", "history_hard_violations", "violation_details"}
+            },
+            "contoh_penugasan": ringkasan,
+        }
+    except Exception as exc:
+        return {"status": "error", "message": f"Gagal menjalankan optimasi penjadwalan M2: {exc}"}
+
+
 if __name__ == "__main__":
     mcp.run()

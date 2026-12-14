@@ -1,16 +1,21 @@
 """
-Modul Inti Agen ReAct (Milestone 4) untuk Allianz Claim AI Copilot.
-Mengintegrasikan Gemini 2.5 Flash, RAG ChromaDB (Milestone 3), dan FastMCP Server.
+Modul Inti Agen ReAct (Milestone 4 & Milestone 5) untuk Allianz Claim AI Copilot.
+Mengintegrasikan Google Gemini Streaming API, RAG ChromaDB (Milestone 3),
+dan FastMCP Server (SQLite + UCS Milestone 1 + CSP Milestone 2).
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
 import sys
+import threading
+import time
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Optional
 
 import chromadb
 from google import genai
@@ -27,19 +32,25 @@ COLLECTION_NAME = "knowledge_base_klaim_asuransi"
 EMBED_MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 OOD_THRESHOLD = 0.50
 PRIMARY_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-FALLBACK_MODELS = ("gemini-3.5-flash", "gemini-3.5-flash-lite")
+FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite")
 
 _embed_model: Any = None
 _collection: Any = None
+_model_lock = threading.Lock()
 
 
 def _get_embed_model() -> Any:
-    """Memuat model SentenceTransformer secara lazy agar import modul tetap ringan."""
+    """Memuat model SentenceTransformer secara lazy dan aman terhadap mode offline."""
     global _embed_model
     if _embed_model is None:
-        from sentence_transformers import SentenceTransformer
+        with _model_lock:
+            if _embed_model is None:
+                from sentence_transformers import SentenceTransformer
 
-        _embed_model = SentenceTransformer(EMBED_MODEL_NAME)
+                try:
+                    _embed_model = SentenceTransformer(EMBED_MODEL_NAME, local_files_only=True)
+                except Exception:
+                    _embed_model = SentenceTransformer(EMBED_MODEL_NAME)
     return _embed_model
 
 
@@ -47,62 +58,120 @@ def _get_chroma_collection() -> Any:
     """Membuka koleksi ChromaDB secara lazy; otomatis men-seed bila belum tersedia."""
     global _collection
     if _collection is None:
-        client = chromadb.PersistentClient(path=str(CHROMA_PATH))
-        try:
-            _collection = client.get_collection(name=COLLECTION_NAME)
-        except Exception as exc:
-            from seed_chroma import seed_chroma
+        with _model_lock:
+            if _collection is None:
+                client = chromadb.PersistentClient(path=str(CHROMA_PATH))
+                try:
+                    _collection = client.get_collection(name=COLLECTION_NAME)
+                except Exception as exc:
+                    from seed_chroma import seed_chroma
 
-            try:
-                seed_chroma(recompute=False)
-                _collection = client.get_collection(name=COLLECTION_NAME)
-            except Exception as seed_exc:
-                raise RuntimeError(
-                    f"Koleksi ChromaDB '{COLLECTION_NAME}' di '{CHROMA_PATH}' belum tersedia "
-                    "dan gagal di-seed otomatis. Jalankan 'seed_chroma.py' terlebih dahulu."
-                ) from (seed_exc or exc)
+                    try:
+                        seed_chroma(recompute=False)
+                        _collection = client.get_collection(name=COLLECTION_NAME)
+                    except Exception as seed_exc:
+                        raise RuntimeError(
+                            f"Koleksi ChromaDB '{COLLECTION_NAME}' di '{CHROMA_PATH}' belum tersedia "
+                            "dan gagal di-seed otomatis. Jalankan 'seed_chroma.py' terlebih dahulu."
+                        ) from (seed_exc or exc)
     return _collection
 
 
-def cari_sop_internal(query: str) -> str:
-    """Mencari informasi SOP klaim asuransi di ChromaDB dengan filter OOD dan sitasi."""
+def cari_sop_terstruktur(
+    query: str,
+    n_results: int = 3,
+    threshold: float = OOD_THRESHOLD,
+) -> dict[str, Any]:
+    """
+    Mencari informasi SOP klaim asuransi di ChromaDB dengan filter OOD dan sitasi terstruktur.
+    Mengembalikan dict berisi 'text' (untuk prompt ReAct) serta daftar 'chunks' (untuk panel UI).
+    """
     if not isinstance(query, str) or not query.strip():
-        return "Error: parameter 'query' harus berupa string tidak kosong."
+        return {
+            "query": query or "",
+            "text": "Error: parameter 'query' harus berupa string tidak kosong.",
+            "is_ood": False,
+            "is_error": True,
+            "top_similarity": 0.0,
+            "threshold": threshold,
+            "chunks": [],
+        }
 
+    clean_query = query.strip()
     embed_model = _get_embed_model()
     collection = _get_chroma_collection()
 
-    query_vec = embed_model.encode([query.strip()], normalize_embeddings=True).tolist()
+    query_vec = embed_model.encode([clean_query], normalize_embeddings=True).tolist()
     results = collection.query(
         query_embeddings=query_vec,
-        n_results=3,
+        n_results=max(1, int(n_results)),
         include=["documents", "metadatas", "distances"],
     )
 
+    ids = results["ids"][0] if results.get("ids") else []
     docs = results["documents"][0] if results.get("documents") else []
     metas = results["metadatas"][0] if results.get("metadatas") else []
     dists = results["distances"][0] if results.get("distances") else []
 
     if not docs:
-        return "TIDAK_DITEMUKAN: Korpus SOP kosong atau tidak ada hasil."
+        return {
+            "query": clean_query,
+            "text": "TIDAK_DITEMUKAN: Korpus SOP kosong atau tidak ada hasil.",
+            "is_ood": True,
+            "is_error": False,
+            "top_similarity": 0.0,
+            "threshold": threshold,
+            "chunks": [],
+        }
 
-    # Konversi cosine distance ke cosine similarity (1 - distance)
     top_similarity = 1.0 - dists[0]
-    if top_similarity < OOD_THRESHOLD:
-        return (
-            f"TIDAK_DITEMUKAN (Out-of-Domain): Skor kemiripan tertinggi ({top_similarity:.4f}) "
-            f"berada di bawah ambang batas ({OOD_THRESHOLD}). Informasi tidak tersedia di SOP internal."
-        )
+    if top_similarity < threshold:
+        return {
+            "query": clean_query,
+            "text": (
+                f"TIDAK_DITEMUKAN (Out-of-Domain): Skor kemiripan tertinggi ({top_similarity:.4f}) "
+                f"berada di bawah ambang batas ({threshold}). Informasi tidak tersedia di SOP internal."
+            ),
+            "is_ood": True,
+            "is_error": False,
+            "top_similarity": round(float(top_similarity), 4),
+            "threshold": threshold,
+            "chunks": [],
+        }
 
-    konteks = []
-    for doc, meta, dist in zip(docs, metas, dists):
+    konteks: list[str] = []
+    chunks: list[dict[str, Any]] = []
+    for idx, (doc, meta, dist) in enumerate(zip(docs, metas, dists)):
         sim = 1.0 - dist
-        if sim >= OOD_THRESHOLD:
+        if sim >= threshold:
             sumber = meta.get("source", "SOP Tidak Diketahui")
             bagian = meta.get("section", "-")
+            chunk_id = ids[idx] if idx < len(ids) else f"chunk_{idx}"
             konteks.append(f"[Sumber: {sumber} | Bagian: {bagian} | Sim: {sim:.2f}]\n{doc}")
+            chunks.append(
+                {
+                    "chunk_id": chunk_id,
+                    "source": sumber,
+                    "section": bagian,
+                    "similarity": round(float(sim), 4),
+                    "text": doc,
+                }
+            )
 
-    return "\n\n---\n\n".join(konteks)
+    return {
+        "query": clean_query,
+        "text": "\n\n---\n\n".join(konteks),
+        "is_ood": False,
+        "is_error": False,
+        "top_similarity": round(float(top_similarity), 4),
+        "threshold": threshold,
+        "chunks": chunks,
+    }
+
+
+def cari_sop_internal(query: str, threshold: float = OOD_THRESHOLD) -> str:
+    """Mencari informasi SOP klaim asuransi di ChromaDB dengan filter OOD dan sitasi."""
+    return cari_sop_terstruktur(query=query, n_results=3, threshold=threshold)["text"]
 
 
 SYSTEM_PROMPT = """Anda adalah AI Copilot Verifikasi Klaim Asuransi Kesehatan Allianz.
@@ -120,10 +189,12 @@ ATURAN KETAT:
    - cek_status_klaim(no_klaim: str) -> Mengecek status klaim nasabah di database (MCP).
    - hitung_estimasi_manfaat(no_klaim: str, persentase_tanggungan: float) -> Menghitung nominal pencairan (MCP; persentase dalam desimal 0.01-1.0, misal 0.8 untuk 80%).
    - hitung_rute_ucs(tahap_awal: str, tahap_tujuan: str) -> Menghitung rute tercepat verifikasi klaim (MCP; node valid: 'Pengajuan', 'Cek_Polis', 'Verifikasi_RS', 'Audit_Fraud', 'Persetujuan', 'Pencairan').
+   - alokasi_jadwal_verifikator(skala: str, metode: str) -> Mengoptimasi penjadwalan staf verifikator klaim dengan algoritma CSP AC-3+MRV atau GA (MCP; skala: 'kecil'|'besar', metode: 'csp'|'ga').
 3. Jika hasil alat mengembalikan status "error", baca pesan error-nya dan perbaiki format argumen pada iterasi berikutnya (Self-Correction).
 4. GROUNDED CITATIONS: Setiap fakta dari SOP wajib menyertakan sitasi persis seperti [Sumber: SOP_XX_..., Bagian: ...].
 5. SAFE REFUSAL: Jika pertanyaan pengguna tampak di luar topik atau tidak Anda yakini jawabannya, tetap verifikasi terlebih dahulu dengan memanggil `cari_sop_internal` satu kali. Jika hasil RAG adalah "TIDAK_DITEMUKAN" dan tidak ada alat MCP yang relevan, JANGAN MENGARANG. Berikan Final Answer yang menyatakan dengan sopan bahwa informasi tidak tersedia dalam basis pengetahuan SOP internal.
-6. Jika semua fakta sudah terkumpul dan Anda siap menjawab pengguna, WAJIB awali jawaban Anda dengan teks persis 'Final Answer:' di baris pertama:
+6. MULTI-TURN CONTEXT: Jika terdapat bagian RIWAYAT PERCAKAPAN SEBELUMNYA, manfaatkan konteks nomor klaim, nama nasabah, atau parameter yang sudah dibahas sebelumnya agar percakapan berkesinambungan.
+7. Jika semua fakta sudah terkumpul dan Anda siap menjawab pengguna, WAJIB awali jawaban Anda dengan teks persis 'Final Answer:' di baris pertama:
    Final Answer: <jawaban lengkap dan terstruktur beserta sitasi>
 """
 
@@ -166,90 +237,461 @@ def _parse_action(output_text: str) -> Optional[tuple[str, dict[str, Any]]]:
     args_cleaned = _strip_code_fences(args_str)
     args = json.loads(args_cleaned)
     if not isinstance(args, dict):
-        raise ValueError("Argumen alat harus berupa JSON object (misal: {\"no_klaim\": \"CL-2026-0487\"}).")
+        raise ValueError('Argumen alat harus berupa JSON object (misal: {"no_klaim": "CL-2026-0487"}).')
 
     return tool_name, args
 
 
-async def run_react_agent(user_query: str, max_iterations: int = 10) -> dict[str, Any]:
-    """Menjalankan siklus ReAct Loop untuk memproses pertanyaan pengguna dengan RAG & FastMCP."""
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("Environment variable GEMINI_API_KEY belum diset.")
+def _extract_thought(output_text: str) -> str:
+    """Mengambil ringkasan blok Thought dari teks langkah ReAct."""
+    match = re.search(r"(?is)Thought:\s*(.+?)(?=\n\s*(?:\*\*)?Action:|Final Answer:|$)", output_text)
+    if match:
+        return match.group(1).strip()
+    return ""
 
-    client = genai.Client(api_key=api_key)
+
+def _extract_plain_text(content: Any) -> str:
+    """Menormalisasi konten pesan Gradio (str, list block, atau dict) menjadi teks bersih tanpa <details>."""
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict) and "text" in item:
+                parts.append(str(item["text"]))
+            else:
+                parts.append(str(item))
+        text = "\n".join(parts)
+    elif isinstance(content, dict) and "text" in content:
+        text = str(content["text"])
+    else:
+        text = str(content or "")
+
+    # Buang blok accordion <details>...</details> agar riwayat prompt tetap ringkas
+    text = re.sub(r"(?is)<details>.*?</details>", "", text)
+    return text.strip()
+
+
+def _format_conversation_history(
+    chat_history: Optional[list[dict[str, Any]]],
+    max_turns: int = 6,
+) -> str:
+    """Memformat riwayat sesi multi-turn menjadi konteks percakapan untuk prompt ReAct."""
+    if not chat_history:
+        return ""
+
+    recent = chat_history[-(max_turns * 2) :]
+    lines: list[str] = []
+    for msg in recent:
+        role = msg.get("role", "")
+        if role not in ("user", "assistant"):
+            continue
+        # Abaikan pesan metadata internal (jika memakai ChatMessage dengan metadata title)
+        if msg.get("metadata"):
+            continue
+        clean = _extract_plain_text(msg.get("content", ""))
+        if not clean:
+            continue
+        label = "User" if role == "user" else "Assistant"
+        lines.append(f"{label}: {clean}")
+
+    if not lines:
+        return ""
+    return "RIWAYAT PERCAKAPAN SEBELUMNYA:\n" + "\n".join(lines) + "\n\n"
+
+
+def _summarize_tool_result(obs_text: str) -> tuple[str, str]:
+    """Menentukan status singkat ('success'|'error'|'not_found'|'ood') dan ringkasan hasil alat."""
+    stripped = obs_text.strip()
+    if stripped.startswith("TIDAK_DITEMUKAN"):
+        return "ood", "Tidak ditemukan di SOP (Out-of-Domain)"
+    if stripped.startswith("Error"):
+        return "error", stripped[:140]
+    try:
+        payload = json.loads(stripped)
+        if isinstance(payload, dict) and "status" in payload:
+            status = str(payload["status"])
+            msg = payload.get("message") or payload.get("rute_optimal") or f"status={status}"
+            return status, str(msg)[:140]
+    except Exception:
+        pass
+    return "success", f"{len(stripped)} karakter konteks terambil"
+
+
+async def _iter_gemini_stream_async(
+    client: genai.Client,
+    model_name: str,
+    contents: str,
+    config: types.GenerateContentConfig,
+) -> AsyncIterator[str]:
+    """Mengalirkan chunk teks dari google-genai generate_content_stream secara non-blocking."""
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+
+    def _worker() -> None:
+        try:
+            stream = client.models.generate_content_stream(
+                model=model_name,
+                contents=contents,
+                config=config,
+            )
+            for chunk in stream:
+                txt = getattr(chunk, "text", None)
+                if txt:
+                    loop.call_soon_threadsafe(queue.put_nowait, ("chunk", txt))
+            loop.call_soon_threadsafe(queue.put_nowait, ("end", None))
+        except Exception as exc:
+            loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
+
+    thread = threading.Thread(target=_worker, daemon=True)
+    thread.start()
+
+    while True:
+        kind, payload = await queue.get()
+        if kind == "chunk":
+            yield payload
+        elif kind == "error":
+            raise payload
+        else:
+            break
+
+
+async def stream_react_agent(
+    user_query: str,
+    chat_history: Optional[list[dict[str, Any]]] = None,
+    max_iterations: int = 10,
+    api_key: Optional[str] = None,
+    preferred_model: Optional[str] = None,
+    ood_threshold: float = OOD_THRESHOLD,
+) -> AsyncIterator[dict[str, Any]]:
+    """
+    Generator asinkron siklus ReAct Loop dengan streaming token jawaban,
+    pelacakan grounded sources, indikator status alat MCP, dan konteks multi-turn.
+    """
+    resolved_key = (api_key or os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not resolved_key:
+        raise RuntimeError(
+            "GEMINI_API_KEY belum diset. Masukkan API key di panel konfigurasi atau environment variable."
+        )
+
+    clean_query = (user_query or "").strip()
+    if not clean_query:
+        raise ValueError("Pertanyaan pengguna tidak boleh kosong.")
+
+    client = genai.Client(api_key=resolved_key)
     server_params = StdioServerParameters(command=sys.executable, args=[str(MCP_SERVER_PATH)])
 
     thought_trace: list[str] = []
-    history = f"User Question: {user_query}\n"
-    active_model = PRIMARY_MODEL
-    candidate_models = [PRIMARY_MODEL, *(m for m in FALLBACK_MODELS if m != PRIMARY_MODEL)]
+    trace_steps: list[dict[str, Any]] = []
+    collected_sources: dict[str, dict[str, Any]] = {}
+    mcp_calls: list[dict[str, Any]] = []
+    ood_triggered = False
+
+    history_prefix = _format_conversation_history(chat_history)
+    history = f"{history_prefix}User Question: {clean_query}\n"
+
+    primary = (preferred_model or PRIMARY_MODEL).strip() or PRIMARY_MODEL
+    candidate_models = [primary, *(m for m in FALLBACK_MODELS if m != primary)]
+    active_model = candidate_models[0]
+
+    def _snapshot(stage: str, **extra: Any) -> dict[str, Any]:
+        sorted_sources = sorted(
+            collected_sources.values(),
+            key=lambda c: c.get("similarity", 0.0),
+            reverse=True,
+        )
+        data = {
+            "stage": stage,
+            "trace": list(thought_trace),
+            "trace_steps": list(trace_steps),
+            "sources": sorted_sources,
+            "mcp_calls": list(mcp_calls),
+            "model_used": active_model,
+            "ood_triggered": ood_triggered,
+        }
+        data.update(extra)
+        return data
+
+    yield _snapshot("init", status_text="Menghubungkan ke FastMCP Server & ChromaDB...", partial_answer="")
 
     async with stdio_client(server_params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
 
             for step in range(1, max_iterations + 1):
-                response = None
+                step_buffer = ""
                 start_idx = candidate_models.index(active_model) if active_model in candidate_models else 0
+                stream_succeeded = False
+
                 for model_name in candidate_models[start_idx:]:
+                    step_buffer = ""
+                    yield _snapshot(
+                        "thinking",
+                        iteration=step,
+                        status_text=f"Iterasi {step}/{max_iterations}: Menalar dengan {model_name}...",
+                        partial_answer="",
+                    )
                     try:
-                        response = client.models.generate_content(
-                            model=model_name,
-                            contents=history,
-                            config=types.GenerateContentConfig(
-                                system_instruction=SYSTEM_PROMPT,
-                                temperature=0.1,
-                                stop_sequences=["Observation:"],
-                            ),
+                        config = types.GenerateContentConfig(
+                            system_instruction=SYSTEM_PROMPT,
+                            temperature=0.1,
+                            stop_sequences=["Observation:"],
                         )
+                        async for delta in _iter_gemini_stream_async(client, model_name, history, config):
+                            step_buffer += delta
+                            has_action = bool(
+                                re.search(r"(?im)^\s*(?:\*\*)?Action:(?:\*\*)?", step_buffer)
+                            )
+                            if not has_action and "Final Answer:" in step_buffer:
+                                live_answer = step_buffer.split("Final Answer:", 1)[-1].lstrip()
+                                yield _snapshot(
+                                    "answer_token",
+                                    iteration=step,
+                                    status_text=f"Mengalirkan jawaban final ({model_name})...",
+                                    partial_answer=live_answer,
+                                )
                         active_model = model_name
+                        stream_succeeded = True
                         break
                     except genai_errors.ClientError as exc:
                         if exc.code in (404, 429) and model_name != candidate_models[-1]:
                             continue
                         raise
 
-                output_text = (response.text or "").strip() if response else ""
+                if not stream_succeeded:
+                    raise RuntimeError("Seluruh model Gemini kandidat gagal merespons.")
 
-                # Prioritaskan eksekusi Action jika model mengeluarkan Action
+                output_text = step_buffer.strip()
+
                 try:
                     parsed = _parse_action(output_text)
                 except Exception as exc:
                     thought_trace.append(f"--- Iterasi {step} ---\n{output_text}")
                     obs = f"Error parsing Action: {exc}"
                     thought_trace.append(f"Observation:\n{obs}\n")
+                    trace_steps.append(
+                        {
+                            "iteration": step,
+                            "thought": _extract_thought(output_text),
+                            "action": "PARSE_ERROR",
+                            "args": {},
+                            "observation": obs,
+                            "tool_type": "Parser",
+                            "status": "error",
+                            "latency_ms": 0.0,
+                        }
+                    )
                     history += f"\n{output_text}\nObservation: {obs}\n"
+                    yield _snapshot(
+                        "tool_result",
+                        iteration=step,
+                        status_text=f"Iterasi {step}: Format Action diperbaiki (self-correction)...",
+                        partial_answer="",
+                    )
                     continue
 
                 if parsed is not None:
                     clean_step = _trim_after_action(output_text)
                     thought_trace.append(f"--- Iterasi {step} ---\n{clean_step}")
                     tool_name, args = parsed
+                    tool_type = "RAG ChromaDB" if tool_name == "cari_sop_internal" else "MCP Tool"
+
+                    yield _snapshot(
+                        "tool_start",
+                        iteration=step,
+                        tool_name=tool_name,
+                        args=args,
+                        status_text=f"Iterasi {step}: Memanggil {tool_type} `{tool_name}`...",
+                        partial_answer="",
+                    )
+
+                    t0 = time.perf_counter()
                     try:
                         if tool_name == "cari_sop_internal":
-                            obs = cari_sop_internal(**args)
+                            rag_res = cari_sop_terstruktur(
+                                query=str(args.get("query", "")),
+                                n_results=3,
+                                threshold=ood_threshold,
+                            )
+                            obs = rag_res["text"]
+                            if rag_res.get("is_ood"):
+                                ood_triggered = True
+                            for ch in rag_res.get("chunks", []):
+                                collected_sources[ch["chunk_id"]] = ch
                         else:
                             mcp_result = await session.call_tool(tool_name, arguments=args)
                             obs = mcp_result.content[0].text if mcp_result.content else "{}"
                     except Exception as exc:
                         obs = f"Error eksekusi alat: {exc}. Periksa kembali nama alat dan format JSON."
+                    latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+
+                    tool_status, summary = _summarize_tool_result(obs)
+                    mcp_calls.append(
+                        {
+                            "iteration": step,
+                            "tool_name": tool_name,
+                            "tool_type": tool_type,
+                            "args": args,
+                            "status": tool_status,
+                            "latency_ms": latency_ms,
+                            "summary": summary,
+                            "timestamp": datetime.now().strftime("%H:%M:%S"),
+                        }
+                    )
+                    trace_steps.append(
+                        {
+                            "iteration": step,
+                            "thought": _extract_thought(clean_step),
+                            "action": tool_name,
+                            "args": args,
+                            "observation": obs,
+                            "tool_type": tool_type,
+                            "status": tool_status,
+                            "latency_ms": latency_ms,
+                        }
+                    )
 
                     thought_trace.append(f"Observation:\n{obs}\n")
                     history += f"\n{clean_step}\nObservation: {obs}\n"
+
+                    yield _snapshot(
+                        "tool_result",
+                        iteration=step,
+                        tool_name=tool_name,
+                        status_text=f"Iterasi {step}: `{tool_name}` selesai ({latency_ms} ms — {tool_status}).",
+                        partial_answer="",
+                    )
                     continue
 
                 thought_trace.append(f"--- Iterasi {step} ---\n{output_text}")
 
                 if "Final Answer:" in output_text:
                     final_ans = output_text.split("Final Answer:", 1)[-1].strip()
-                    return {"final_answer": final_ans, "trace": thought_trace}
+                    trace_steps.append(
+                        {
+                            "iteration": step,
+                            "thought": _extract_thought(output_text) or "Menyintesis jawaban akhir tervalidasi.",
+                            "action": "Final Answer",
+                            "args": {},
+                            "observation": "Jawaban dikirim ke pengguna.",
+                            "tool_type": "Synthesis",
+                            "status": "success",
+                            "latency_ms": 0.0,
+                        }
+                    )
+                    yield _snapshot(
+                        "done",
+                        iteration=step,
+                        status_text=f"Selesai dalam {step} iterasi ({active_model}).",
+                        partial_answer=final_ans,
+                    )
+                    return
 
                 obs = "Format Action atau Final Answer tidak ditemukan. Gunakan 'Action: nama_alat | {json}' atau 'Final Answer: ...'."
                 thought_trace.append(f"Observation:\n{obs}\n")
+                trace_steps.append(
+                    {
+                        "iteration": step,
+                        "thought": _extract_thought(output_text),
+                        "action": "FORMAT_RECOVERY",
+                        "args": {},
+                        "observation": obs,
+                        "tool_type": "Validator",
+                        "status": "error",
+                        "latency_ms": 0.0,
+                    }
+                )
                 history += f"\n{output_text}\nObservation: {obs}\n"
 
-    return {
-        "final_answer": "Maaf, batas maksimum iterasi penalaran tercapai sebelum jawaban final ditemukan.",
-        "trace": thought_trace,
+    fallback_ans = "Maaf, batas maksimum iterasi penalaran tercapai sebelum jawaban final ditemukan."
+    yield _snapshot(
+        "done",
+        iteration=max_iterations,
+        status_text="Batas iterasi maksimum tercapai.",
+        partial_answer=fallback_ans,
+    )
+
+
+async def run_react_agent(
+    user_query: str,
+    max_iterations: int = 10,
+    chat_history: Optional[list[dict[str, Any]]] = None,
+    api_key: Optional[str] = None,
+    preferred_model: Optional[str] = None,
+    ood_threshold: float = OOD_THRESHOLD,
+) -> dict[str, Any]:
+    """Menjalankan siklus ReAct Loop secara non-streaming (kompatibel dengan main.py & unit test)."""
+    final_snapshot: dict[str, Any] = {
+        "partial_answer": "",
+        "trace": [],
+        "trace_steps": [],
+        "sources": [],
+        "mcp_calls": [],
+        "model_used": preferred_model or PRIMARY_MODEL,
+        "ood_triggered": False,
     }
+    async for event in stream_react_agent(
+        user_query=user_query,
+        chat_history=chat_history,
+        max_iterations=max_iterations,
+        api_key=api_key,
+        preferred_model=preferred_model,
+        ood_threshold=ood_threshold,
+    ):
+        final_snapshot = event
+
+    return {
+        "final_answer": final_snapshot.get("partial_answer", ""),
+        "trace": final_snapshot.get("trace", []),
+        "trace_steps": final_snapshot.get("trace_steps", []),
+        "sources": final_snapshot.get("sources", []),
+        "mcp_calls": final_snapshot.get("mcp_calls", []),
+        "model_used": final_snapshot.get("model_used", PRIMARY_MODEL),
+        "ood_triggered": final_snapshot.get("ood_triggered", False),
+    }
+
+
+async def probe_system_health() -> dict[str, Any]:
+    """Memeriksa kesehatan subsistem RAG ChromaDB, SQLite, dan FastMCP Server secara langsung."""
+    health: dict[str, Any] = {
+        "checked_at": datetime.now().strftime("%H:%M:%S"),
+        "chroma_ok": False,
+        "chroma_count": 0,
+        "sqlite_ok": False,
+        "sqlite_count": 0,
+        "mcp_ok": False,
+        "mcp_tools": [],
+        "mcp_latency_ms": 0.0,
+        "api_key_present": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
+    }
+
+    try:
+        col = _get_chroma_collection()
+        health["chroma_count"] = col.count()
+        health["chroma_ok"] = health["chroma_count"] > 0
+    except Exception as exc:
+        health["chroma_error"] = str(exc)
+
+    try:
+        from mcp_server import _get_db_connection
+
+        with _get_db_connection() as conn:
+            health["sqlite_count"] = int(conn.execute("SELECT COUNT(*) FROM klaim").fetchone()[0])
+            health["sqlite_ok"] = True
+    except Exception as exc:
+        health["sqlite_error"] = str(exc)
+
+    t0 = time.perf_counter()
+    try:
+        server_params = StdioServerParameters(command=sys.executable, args=[str(MCP_SERVER_PATH)])
+        async with stdio_client(server_params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                tools_res = await session.list_tools()
+                health["mcp_tools"] = [t.name for t in tools_res.tools]
+                health["mcp_ok"] = len(health["mcp_tools"]) >= 3
+    except Exception as exc:
+        health["mcp_error"] = str(exc)
+    health["mcp_latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+
+    return health

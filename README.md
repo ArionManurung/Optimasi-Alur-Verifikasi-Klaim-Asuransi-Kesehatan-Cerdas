@@ -1,60 +1,77 @@
 # Optimasi Alur Verifikasi Klaim Asuransi Kesehatan Cerdas (Allianz Claim AI Copilot)
 
-Repositori ini mengintegrasikan alur kerja proyek **10S3001 – Kecerdasan Buatan (+P)** hingga **Tugas 4 (Milestone 4)**: **Orkestrasi Agen Cerdas (LLM + RAG ChromaDB + Model Context Protocol / MCP)**.
+Repositori proyek terpadu **10S3001 – Kecerdasan Buatan (+P)** hingga **Tugas 5 (Milestone 5)**: **Purwarupa Antarmuka Web Interaktif Berbasis Gradio & Integrasi Sistem End-to-End (Milestone 1 s.d. Milestone 5)**.
 
 ---
 
-## Arsitektur Sistem (Milestone 4)
+## Arsitektur Terintegrasi (Milestone 1 – Milestone 5)
 
-1. **LLM & ReAct Agent Loop ([agent_core.py](agent_core.py))**
-   - Menggunakan SDK resmi `google-genai` (utama `gemini-2.5-flash` dengan fallback otomatis ke `gemini-3.5-flash` / `gemini-3.5-flash-lite` bila model tidak tersedia atau kuota harian habis).
-   - Menjalankan siklus otonom **Thought → Action → Observation → Final Answer** dengan `stop_sequences=["Observation:"]`, prioritas eksekusi `Action` di atas draf jawaban prematur, serta mekanisme *self-correction* saat parameter alat salah.
-2. **RAG Vector Knowledge Base ([seed_chroma.py](seed_chroma.py) & `data/`)**
-   - Menggunakan **ChromaDB** (`knowledge_base_klaim_asuransi`, metrik `cosine`) berisi **205 chunk** dari korpus SOP klaim asuransi kesehatan (Milestone 3).
-   - Fungsi `cari_sop_internal` memakai model `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, menyertakan tag sitasi `[Sumber: ... | Bagian: ...]`, dan menerapkan ambang batas *Out-of-Domain* (`OOD_THRESHOLD = 0.50`) untuk penolakan aman (*safe refusal*).
-3. **Server Alat Bisnis MCP ([mcp_server.py](mcp_server.py))**
-   - Berbasis standar **Model Context Protocol** (`MCPServer` / `FastMCP` kompatibel `mcp 2.x` & `1.x`) melalui transport `stdio`.
-   - Terhubung ke database **SQLite** (`data/klaim.db`) dan menyediakan 3 tool dengan validasi Pydantic + regex ketat:
-     - `cek_status_klaim(no_klaim)` — validasi format `CL-YYYY-XXXX` & query SQLite.
-     - `hitung_estimasi_manfaat(no_klaim, persentase_tanggungan)` — validasi format klaim, `0 < persentase_tanggungan <= 1.0`, status polis aktif, dan batas limit tahunan.
-     - `hitung_rute_ucs(tahap_awal, tahap_tujuan)` — menghitung rute verifikasi klaim tercepat berbasis algoritma **Uniform Cost Search** (Milestone 1).
-4. **Dashboard Interaktif ([app.py](app.py)) & Skrip Uji Coba ([main.py](main.py))**
-   - [main.py](main.py) menjalankan 3 skenario pengujian (Multi-Langkah RAG+MCP, Self-Correction, Penolakan Aman OOD) dan menyimpan jejak penalaran ke [transkrip_uji_coba_m4.txt](transkrip_uji_coba_m4.txt).
-   - [app.py](app.py) menyediakan antarmuka web Streamlit dengan menu **Dashboard**, **Data Klaim (SQLite + SOP)**, dan **AI Copilot**.
+1. **Milestone 1 — Pencarian Ruang Keadaan / Routing Optimal ([Alianz.py](Alianz.py) & [visualisasi_graph.py](visualisasi_graph.py))**
+   - Algoritma **Uniform Cost Search (UCS)** untuk mencari rute verifikasi klaim tercepat (`Pengajuan -> Cek_Polis -> Audit_Fraud -> Persetujuan -> Pencairan`, total **30 menit** vs **40 menit** jalur konvensional).
+2. **Milestone 2 — Pemecahan Batasan Penjadwalan Verifikator ([src/tugas02_milestone2/](src/tugas02_milestone2/))**
+   - **CSP Solver (`CSPSolver`)**: Propagasi kendala **AC-3** + **Backtracking Search** dengan heuristik **MRV (Minimum Remaining Values)**, *Degree Heuristic*, dan **LCV**.
+   - **Genetic Algorithm (`GASolver`)**: Seleksi turnamen, *two-point crossover*, mutasi domain, dan elitisme.
+3. **Milestone 3 — Basis Pengetahuan Korpus & Vector Semantic Search ([seed_chroma.py](seed_chroma.py) & `data/`)**
+   - **ChromaDB** (`knowledge_base_klaim_asuransi`, metrik `cosine`) berisi **205 chunk** dari 12 dokumen SOP utama Allianz dengan model `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384 dimensi) serta ambang batas *Out-of-Domain* (`OOD_THRESHOLD = 0.50`).
+4. **Milestone 4 — Orkestrasi Agen ReAct & Server Alat Bisnis FastMCP ([agent_core.py](agent_core.py) & [mcp_server.py](mcp_server.py))**
+   - Agen otonom **Thought → Action → Observation → Final Answer** berbasis SDK resmi `google-genai` (`gemini-2.5-flash` + fallback otomatis `gemini-3.5-flash` / `gemini-3.5-flash-lite`), *self-correction*, sitasi *grounded*, dan *safe refusal*.
+   - Server **FastMCP** (`mcp_server.py`, transport `stdio`) terhubung ke database **SQLite** (`data/klaim.db`) dengan 4 alat tervalidasi Pydantic + regex:
+     - `cek_status_klaim(no_klaim)`
+     - `hitung_estimasi_manfaat(no_klaim, persentase_tanggungan)`
+     - `hitung_rute_ucs(tahap_awal, tahap_tujuan)`
+     - `alokasi_jadwal_verifikator(skala, metode)`
+5. **Milestone 5 — Antarmuka Web Interaktif Gradio & Human-Agency ([app.py](app.py))**
+   - Dibangun menggunakan `gr.Blocks` & `gr.Chatbot` (Gradio 6.x) dengan 4 tab terintegrasi:
+     - **Tab 1 (`AI Copilot & Transparansi ReAct`)**: Streaming token jawaban final secara *real-time*, manajemen sesi *multi-turn*, panel kutipan dokumen terhubung (*Grounded Sources*) interaktif, *accordion* jejak pemikiran agen (`<details>` di chat + `gr.Accordion`), indikator status alat MCP & telemetri latensi, kontrol *Human-in-the-Loop* (Stop/Batal, Reset Sesi, Ambang OOD, pemilihan model, API key opsional per sesi, dan ekspor log audit `.md`).
+     - **Tab 2 (`M1: Optimasi Rute UCS`)**: Simulator interaktif rute UCS + visualisasi graf.
+     - **Tab 3 (`M2: Penjadwalan CSP & GA`)**: Simulator penjadwalan staf evaluator klaim skala kecil (24 slot) & besar (84 slot).
+     - **Tab 4 (`M3 & M4: RAG SOP & Data Klaim`)**: Inspektor pencarian semantik ChromaDB + uji OOD, katalog korpus SOP, grafik distribusi status klaim SQLite, serta pembaruan status klaim *Human-in-the-Loop*.
 
 ---
 
-## Cara Menjalankan Proyek
+## Cara Menjalankan Proyek (Peluncuran Lokal)
 
 ### 1. Sinkronisasi Dependensi
 ```powershell
 uv sync
 ```
 
-### 2. Mengisi Basis Pengetahuan ChromaDB (Opsional — juga otomatis berjalan saat agent dipanggil)
+### 2. Mengatur `GEMINI_API_KEY`
+```powershell
+$env:GEMINI_API_KEY="MASUKKAN_API_KEY_GEMINI_ANDA"
+```
+*(Alternatif: API key juga dapat dimasukkan secara aman per sesi melalui accordion **⚙️ Kontrol Human-Agency & Konfigurasi Sesi** di antarmuka web.)*
+
+### 3. Mengisi Basis Pengetahuan ChromaDB (Opsional — otomatis berjalan jika belum ada)
 ```powershell
 uv run python seed_chroma.py
 ```
 
-### 3. Mengatur `GEMINI_API_KEY`
+### 4. Menjalankan Aplikasi Web Gradio (Milestone 5)
 ```powershell
-$env:GEMINI_API_KEY="MASUKKAN_API_KEY_GEMINI_ANDA"
+uv run python app.py
+```
+Atau langsung menggunakan interpreter virtual environment:
+```powershell
+.venv\Scripts\python.exe app.py
+```
+Aplikasi web akan aktif secara lokal pada **`http://127.0.0.1:7860`** (port dapat diatur via `GRADIO_SERVER_PORT`).
+
+### 5. Menjalankan Pengujian Otomatis
+```powershell
+# Uji Milestone 4 (ChromaDB, SQLite, FastMCP stdio, parser ReAct)
+.venv\Scripts\python.exe tests\test_milestone4.py
+
+# Uji Milestone 5 (Streaming ReAct, Multi-Turn, Grounded Sources, 4 MCP Tools, Handler Gradio)
+.venv\Scripts\python.exe tests\test_milestone5.py
+
+# Uji Milestone 2 (CSP AC-3+MRV & Genetic Algorithm)
+.venv\Scripts\python.exe -c "import tests.test_solver as t; t.test_ac3_domain_reduction(); t.test_csp_backtracking_small_problem(); t.test_ga_solver_small_problem(); t.test_edge_case_unsatisfiable_overconstrained(); t.test_edge_case_empty_domain(); t.test_edge_case_single_variable(); t.test_csp_and_ga_large_scale_stability(); print('M2 ALL PASS')"
 ```
 
-### 4. Menjalankan Uji Coba 3 Skenario ReAct & Menghasilkan Transkrip
+### 6. Menjalankan Skrip Transkrip Uji Coba CLI (Milestone 4)
 ```powershell
 uv run python main.py
-```
-Hasil lengkap akan tersimpan di `transkrip_uji_coba_m4.txt`.
-
-### 5. Menjalankan Dashboard Web Streamlit
-```powershell
-uv run streamlit run app.py
-```
-
-### 6. Menjalankan Pengujian Otomatis (`pytest`)
-```powershell
-uv run pytest tests/test_milestone4.py -v
 ```
 
 ---
@@ -63,18 +80,21 @@ uv run pytest tests/test_milestone4.py -v
 
 ```text
 Tugas01_Milestone1/
-├── agent_core.py              # ReAct Agent Loop, RAG ChromaDB, dan MCP ClientSession
-├── mcp_server.py              # Server FastMCP/MCPServer + database SQLite (data/klaim.db)
-├── seed_chroma.py             # Seeding ChromaDB dari korpus SOP Milestone 3
-├── main.py                    # Runner 3 skenario uji & generator transkrip
-├── app.py                     # Dashboard & AI Copilot Streamlit
-├── transkrip_uji_coba_m4.txt  # Rekaman Thought-Action-Observation-Final Answer
+├── app.py                     # Aplikasi Web Gradio (M5) — gr.Blocks, gr.Chatbot, Streaming & M1-M4 Tabs
+├── agent_core.py              # ReAct Streaming Loop, Multi-Turn, Grounded RAG & MCP ClientSession
+├── mcp_server.py              # Server FastMCP + SQLite (data/klaim.db) + M1 UCS + M2 CSP Tool
+├── seed_chroma.py             # Seeding ChromaDB dari korpus SOP Milestone 3 (205 chunk, cosine)
+├── main.py                    # Runner 3 skenario uji CLI & generator transkrip
 ├── Alianz.py                  # Modul Milestone 1 (Uniform Cost Search)
 ├── visualisasi_graph.py       # Visualisasi graf UCS (graph_alianz.png)
+├── src/
+│   └── tugas02_milestone2/    # Modul Milestone 2 (CSP AC-3+MRV & Genetic Algorithm)
 ├── data/
 │   ├── corpus/                # Dokumen SOP klaim kesehatan
 │   ├── chunks/                # Chunk SOP terstruktur (chunks.jsonl)
 │   └── embeddings/            # Vektor embedding SOP (embeddings.jsonl)
 └── tests/
-    └── test_milestone4.py     # Unit test MCP, SQLite, ChromaDB, dan parser ReAct
+    ├── test_solver.py         # Unit test Milestone 2 (CSP & GA)
+    ├── test_milestone4.py     # Unit test Milestone 4 (MCP, SQLite, ChromaDB, ReAct parser)
+    └── test_milestone5.py     # Unit & integration test Milestone 5 (Streaming, Multi-Turn, Gradio UI)
 ```
