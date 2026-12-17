@@ -37,6 +37,9 @@ FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.5-flash-lit
 _embed_model: Any = None
 _collection: Any = None
 _model_lock = threading.Lock()
+_warmup_started = False
+_FINAL_ANSWER_RE = re.compile(r"(?im)(?:^|\n)\s*(?:\*\*)?Final\s+Answer\s*(?::\*\*|\*\*:|:)\s*")
+_ACTION_RE = re.compile(r"(?im)^\s*(?:\*\*)?Action:(?:\*\*)?")
 
 
 def _get_embed_model() -> Any:
@@ -242,9 +245,20 @@ def _parse_action(output_text: str) -> Optional[tuple[str, dict[str, Any]]]:
     return tool_name, args
 
 
+def _split_final_answer(output_text: str) -> Optional[str]:
+    """Mengekstrak isi Final Answer secara toleran terhadap variasi format markdown."""
+    match = _FINAL_ANSWER_RE.search(output_text or "")
+    if not match:
+        return None
+    return output_text[match.end() :].lstrip()
+
+
 def _extract_thought(output_text: str) -> str:
     """Mengambil ringkasan blok Thought dari teks langkah ReAct."""
-    match = re.search(r"(?is)Thought:\s*(.+?)(?=\n\s*(?:\*\*)?Action:|Final Answer:|$)", output_text)
+    match = re.search(
+        r"(?is)Thought:\s*(.+?)(?=\n\s*(?:\*\*)?Action:|(?:\*\*)?Final\s+Answer(?:\*\*)?:|$)",
+        output_text,
+    )
     if match:
         return match.group(1).strip()
     return ""
@@ -267,8 +281,9 @@ def _extract_plain_text(content: Any) -> str:
     else:
         text = str(content or "")
 
-    # Buang blok accordion <details>...</details> agar riwayat prompt tetap ringkas
+    # Buang blok accordion <details>...</details> & catatan penghentian agar riwayat prompt tetap ringkas
     text = re.sub(r"(?is)<details>.*?</details>", "", text)
+    text = re.sub(r"(?im)^>\s*⏹️.*$", "", text)
     return text.strip()
 
 
@@ -327,6 +342,7 @@ async def _iter_gemini_stream_async(
     """Mengalirkan chunk teks dari google-genai generate_content_stream secara non-blocking."""
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    stop_event = threading.Event()
 
     def _worker() -> None:
         try:
@@ -336,24 +352,30 @@ async def _iter_gemini_stream_async(
                 config=config,
             )
             for chunk in stream:
+                if stop_event.is_set():
+                    break
                 txt = getattr(chunk, "text", None)
                 if txt:
                     loop.call_soon_threadsafe(queue.put_nowait, ("chunk", txt))
             loop.call_soon_threadsafe(queue.put_nowait, ("end", None))
         except Exception as exc:
-            loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
+            if not stop_event.is_set():
+                loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
 
     thread = threading.Thread(target=_worker, daemon=True)
     thread.start()
 
-    while True:
-        kind, payload = await queue.get()
-        if kind == "chunk":
-            yield payload
-        elif kind == "error":
-            raise payload
-        else:
-            break
+    try:
+        while True:
+            kind, payload = await queue.get()
+            if kind == "chunk":
+                yield payload
+            elif kind == "error":
+                raise payload
+            else:
+                break
+    finally:
+        stop_event.set()
 
 
 async def stream_react_agent(
@@ -437,19 +459,32 @@ async def stream_react_agent(
                             temperature=0.1,
                             stop_sequences=["Observation:"],
                         )
+                        last_thought_emit = 0.0
                         async for delta in _iter_gemini_stream_async(client, model_name, history, config):
                             step_buffer += delta
-                            has_action = bool(
-                                re.search(r"(?im)^\s*(?:\*\*)?Action:(?:\*\*)?", step_buffer)
-                            )
-                            if not has_action and "Final Answer:" in step_buffer:
-                                live_answer = step_buffer.split("Final Answer:", 1)[-1].lstrip()
+                            has_action = bool(_ACTION_RE.search(step_buffer))
+                            live_answer = _split_final_answer(step_buffer)
+                            if not has_action and live_answer is not None:
                                 yield _snapshot(
                                     "answer_token",
                                     iteration=step,
                                     status_text=f"Mengalirkan jawaban final ({model_name})...",
                                     partial_answer=live_answer,
                                 )
+                            else:
+                                now = time.monotonic()
+                                if now - last_thought_emit >= 0.20:
+                                    live_thought = _extract_thought(step_buffer)
+                                    if live_thought:
+                                        last_thought_emit = now
+                                        preview = live_thought[:140] + ("..." if len(live_thought) > 140 else "")
+                                        yield _snapshot(
+                                            "thinking",
+                                            iteration=step,
+                                            status_text=f"Iterasi {step}/{max_iterations}: {preview}",
+                                            partial_answer="",
+                                            partial_thought=live_thought,
+                                        )
                         active_model = model_name
                         stream_succeeded = True
                         break
@@ -508,10 +543,11 @@ async def stream_react_agent(
                     t0 = time.perf_counter()
                     try:
                         if tool_name == "cari_sop_internal":
-                            rag_res = cari_sop_terstruktur(
-                                query=str(args.get("query", "")),
-                                n_results=3,
-                                threshold=ood_threshold,
+                            rag_res = await asyncio.to_thread(
+                                cari_sop_terstruktur,
+                                str(args.get("query", "")),
+                                3,
+                                ood_threshold,
                             )
                             obs = rag_res["text"]
                             if rag_res.get("is_ood"):
@@ -565,8 +601,9 @@ async def stream_react_agent(
 
                 thought_trace.append(f"--- Iterasi {step} ---\n{output_text}")
 
-                if "Final Answer:" in output_text:
-                    final_ans = output_text.split("Final Answer:", 1)[-1].strip()
+                final_ans = _split_final_answer(output_text)
+                if final_ans is not None:
+                    final_ans = final_ans.strip()
                     trace_steps.append(
                         {
                             "iteration": step,
@@ -651,8 +688,25 @@ async def run_react_agent(
     }
 
 
+def start_background_rag_warmup() -> None:
+    """Memulai pemanasan model embedding & ChromaDB di thread terpisah agar query pertama non-blocking."""
+    global _warmup_started
+    if _warmup_started:
+        return
+    _warmup_started = True
+
+    def _warm() -> None:
+        try:
+            _get_chroma_collection()
+            _get_embed_model()
+        except Exception:
+            pass
+
+    threading.Thread(target=_warm, daemon=True, name="rag-warmup").start()
+
+
 async def probe_system_health() -> dict[str, Any]:
-    """Memeriksa kesehatan subsistem RAG ChromaDB, SQLite, dan FastMCP Server secara langsung."""
+    """Memeriksa kesehatan subsistem RAG ChromaDB, SQLite, dan FastMCP Server secara non-blocking."""
     health: dict[str, Any] = {
         "checked_at": datetime.now().strftime("%H:%M:%S"),
         "chroma_ok": False,
@@ -662,22 +716,29 @@ async def probe_system_health() -> dict[str, Any]:
         "mcp_ok": False,
         "mcp_tools": [],
         "mcp_latency_ms": 0.0,
+        "embed_ready": _embed_model is not None,
         "api_key_present": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
     }
 
-    try:
+    def _check_chroma() -> int:
         col = _get_chroma_collection()
-        health["chroma_count"] = col.count()
+        return int(col.count())
+
+    try:
+        health["chroma_count"] = await asyncio.to_thread(_check_chroma)
         health["chroma_ok"] = health["chroma_count"] > 0
     except Exception as exc:
         health["chroma_error"] = str(exc)
 
-    try:
+    def _check_sqlite() -> int:
         from mcp_server import _get_db_connection
 
         with _get_db_connection() as conn:
-            health["sqlite_count"] = int(conn.execute("SELECT COUNT(*) FROM klaim").fetchone()[0])
-            health["sqlite_ok"] = True
+            return int(conn.execute("SELECT COUNT(*) FROM klaim").fetchone()[0])
+
+    try:
+        health["sqlite_count"] = await asyncio.to_thread(_check_sqlite)
+        health["sqlite_ok"] = True
     except Exception as exc:
         health["sqlite_error"] = str(exc)
 

@@ -212,6 +212,60 @@ def test_handle_chat_stream_missing_key_graceful():
     assert "GEMINI_API_KEY" in last_chat[-1]["content"]
 
 
+def test_final_answer_markdown_tolerance_and_ui_transparency():
+    assert agent_core._split_final_answer("Final Answer: Halo nasabah.") == "Halo nasabah."
+    assert agent_core._split_final_answer("Thought: Selesai.\n**Final Answer:** Klaim disetujui.") == "Klaim disetujui."
+    assert agent_core._split_final_answer("Thought: Selesai.\n**Final Answer:** **Klaim** disetujui.") == "**Klaim** disetujui."
+    assert agent_core._split_final_answer("Thought: Masih proses\nAction: cek_status_klaim | {}") is None
+
+    # Uji indikator status MCP (Online/Offline, Memanggil Tool, Riwayat Respons)
+    calls = [
+        {
+            "iteration": 1,
+            "tool_name": "cek_status_klaim",
+            "tool_type": "MCP Tool",
+            "status": "success",
+            "latency_ms": 12.5,
+            "summary": "Dalam Proses",
+            "timestamp": "08:00:00",
+        }
+    ]
+    mcp_html, df_calls = gradio_app._render_mcp_status_html(
+        {"mcp_ok": True, "chroma_ok": True, "chroma_count": 205, "sqlite_ok": True, "sqlite_count": 4},
+        calls,
+        active_tool="hitung_estimasi_manfaat",
+    )
+    assert "ONLINE (STDIO)" in mcp_html
+    assert "Memanggil Tool: hitung_estimasi_manfaat" in mcp_html
+    assert "Riwayat Respons:" in mcp_html
+    assert len(df_calls) == 1
+
+    # Uji Stop Generation cleanup
+    stopped_chat, stop_banner, stop_mcp_html, _ = gradio_app.handle_stop_generation(
+        chatbot_messages=[{"role": "user", "content": "Tes"}, {"role": "assistant", "content": "⏳ *Menalar...*"}],
+        health_state={"mcp_ok": True, "chroma_ok": True, "sqlite_ok": True},
+        last_calls=calls,
+        session_turns=[],
+        model_choice="Auto (gemini-2.5-flash + fallback)",
+    )
+    assert "dihentikan oleh pengguna" in stopped_chat[-1]["content"]
+    assert "Dihentikan Pengguna" in stop_banner
+    assert "Dihentikan" in stop_mcp_html
+
+    # Uji panel Grounded Sources interaktif
+    sample_sources = [
+        {"chunk_id": "c1", "source": "SOP_01.txt", "section": "1. PROSEDUR", "similarity": 0.78, "text": "Isi SOP 1"},
+        {"chunk_id": "c2", "source": "SOP_02.txt", "section": "2. SYARAT", "similarity": 0.65, "text": "Isi SOP 2"},
+    ]
+    head, drop, prev = gradio_app._render_sources_panel(sample_sources, False)
+    assert "GROUNDED SOP" in head
+    assert len(drop["choices"]) == 2
+    assert "Isi SOP 1" in prev
+
+    prev2 = gradio_app._on_select_source(drop["choices"][1], sample_sources, False)
+    assert "Isi SOP 2" in prev2
+
+
 if __name__ == "__main__":
     for fn in (
         test_structured_rag_and_ood,
@@ -221,6 +275,7 @@ if __name__ == "__main__":
         test_probe_system_health,
         test_gradio_handlers_and_pipeline_tabs,
         test_handle_chat_stream_missing_key_graceful,
+        test_final_answer_markdown_tolerance_and_ui_transparency,
     ):
         fn()
         print(f"PASS: {fn.__name__}")

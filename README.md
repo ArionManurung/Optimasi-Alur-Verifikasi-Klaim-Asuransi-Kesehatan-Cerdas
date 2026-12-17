@@ -21,8 +21,8 @@ Repositori proyek terpadu **10S3001 – Kecerdasan Buatan (+P)** hingga **Tugas 
      - `hitung_rute_ucs(tahap_awal, tahap_tujuan)`
      - `alokasi_jadwal_verifikator(skala, metode)`
 5. **Milestone 5 — Antarmuka Web Interaktif Gradio & Human-Agency ([app.py](app.py))**
-   - Dibangun menggunakan `gr.Blocks` & `gr.Chatbot` (Gradio 6.x) dengan 4 tab terintegrasi:
-     - **Tab 1 (`AI Copilot & Transparansi ReAct`)**: Streaming token jawaban final secara *real-time*, manajemen sesi *multi-turn*, panel kutipan dokumen terhubung (*Grounded Sources*) interaktif, *accordion* jejak pemikiran agen (`<details>` di chat + `gr.Accordion`), indikator status alat MCP & telemetri latensi, kontrol *Human-in-the-Loop* (Stop/Batal, Reset Sesi, Ambang OOD, pemilihan model, API key opsional per sesi, dan ekspor log audit `.md`).
+   - Dibangun menggunakan `gr.Blocks` & `gr.Chatbot` (Gradio 6.x) dengan `demo.queue()` non-blocking dan 4 tab terintegrasi:
+     - **Tab 1 (`AI Copilot & Transparansi ReAct`)**: Streaming token jawaban final secara *real-time*, manajemen sesi *multi-turn*, panel kutipan dokumen terhubung (*Grounded Sources*) interaktif dengan skor relevansi, *accordion* jejak pemikiran agen (`<details>` terstruktur di chat + `gr.Accordion`), indikator status server & eksekusi alat MCP (*Online/Offline*, *Idle / Memanggil Tool / Selesai / Error*, serta riwayat panggilan per respons), 5 skenario cepat + `gr.Examples`, kontrol *Human-in-the-Loop* (Stop/Batal dengan pembersihan UI, Reset Sesi, Ambang OOD, pemilihan model, API key opsional per sesi, dan ekspor log audit `.md`).
      - **Tab 2 (`M1: Optimasi Rute UCS`)**: Simulator interaktif rute UCS + visualisasi graf.
      - **Tab 3 (`M2: Penjadwalan CSP & GA`)**: Simulator penjadwalan staf evaluator klaim skala kecil (24 slot) & besar (84 slot).
      - **Tab 4 (`M3 & M4: RAG SOP & Data Klaim`)**: Inspektor pencarian semantik ChromaDB + uji OOD, katalog korpus SOP, grafik distribusi status klaim SQLite, serta pembaruan status klaim *Human-in-the-Loop*.

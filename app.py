@@ -30,10 +30,10 @@ from agent_core import (
     PRIMARY_MODEL,
     cari_sop_terstruktur,
     probe_system_health,
+    start_background_rag_warmup,
     stream_react_agent,
 )
 from mcp_server import (
-    DB_PATH,
     GRAPH_ALLIANZ,
     INITIAL_KLAIM_SEED,
     _get_db_connection,
@@ -76,48 +76,52 @@ QUICK_SCENARIOS = {
 
 WELCOME_MESSAGE = (
     "Halo! Saya **Allianz Claim AI Copilot** 🛡️.\n\n"
-    "Saya mengintegrasikan **Milestone 1 (UCS Routing)**, **Milestone 2 (CSP Penjadwalan)**, "
-    "**Milestone 3 (RAG 205 Chunk SOP)**, dan **Milestone 4 (ReAct Agent + FastMCP SQLite)**.\n\n"
-    "Anda dapat mencoba pertanyaan multi-turn, misalnya:\n"
-    "- *Cek status klaim `CL-2026-0487` dan hitung estimasi pencairan 80%*\n"
-    "- *Lalu lanjutkan:* *\"Bagaimana jika tanggungannya 90%?\"* *(konteks multi-turn tetap terjaga)*\n"
-    "- *Uji penolakan aman (OOD) atau self-correction nomor klaim `0487`*"
+    "Saya mengintegrasikan **Rute Verifikasi UCS (M1)**, **Penjadwalan Evaluator CSP/GA (M2)**, "
+    "**Basis Pengetahuan 205 Chunk SOP (M3)**, dan **Agen ReAct + FastMCP SQLite (M4)**.\n\n"
+    "Anda dapat mencoba alur percakapan bisnis nyata melalui tombol skenario cepat atau contoh di bawah:\n"
+    "- *Cek status klaim `CL-2026-0487`, hitung estimasi pencairan 80%, dan rute verifikasi tercepat*\n"
+    "- *Lanjutkan tanya:* *\"Bagaimana jika tanggungannya 90%?\"* *(konteks multi-turn tetap tersambung)*\n"
+    "- *Uji perbaikan format otomatis (`0487`) atau penolakan aman di luar domain SOP*"
 )
 
 APP_CSS = """
+@keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.82); }
+}
 .allianz-hero {
-    background: linear-gradient(135deg, #002966 0%, #003781 55%, #0066b2 100%);
+    background: linear-gradient(135deg, #002152 0%, #003781 55%, #0066b2 100%);
     color: #ffffff;
-    padding: 20px 26px;
+    padding: 18px 24px;
     border-radius: 14px;
-    box-shadow: 0 8px 24px rgba(0, 55, 129, 0.18);
-    margin-bottom: 12px;
+    box-shadow: 0 8px 24px rgba(0, 55, 129, 0.16);
+    margin-bottom: 10px;
 }
 .allianz-hero h1 {
     margin: 0;
-    font-size: 1.55rem;
+    font-size: 1.48rem;
     font-weight: 800;
     color: #ffffff !important;
     letter-spacing: -0.01em;
 }
 .allianz-hero p {
-    margin: 6px 0 0 0;
+    margin: 5px 0 0 0;
     color: #dbeafe !important;
-    font-size: 0.92rem;
+    font-size: 0.90rem;
 }
 .hero-badges {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 12px;
+    gap: 7px;
+    margin-top: 10px;
 }
 .hero-badge {
     background: rgba(255, 255, 255, 0.14);
-    border: 1px solid rgba(255, 255, 255, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.24);
     color: #ffffff;
     padding: 3px 10px;
     border-radius: 999px;
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     font-weight: 600;
 }
 .status-bar-card {
@@ -126,32 +130,45 @@ APP_CSS = """
     border-left: 5px solid #003781;
     border-radius: 10px;
     padding: 10px 14px;
-    font-size: 0.88rem;
+    font-size: 0.87rem;
     color: #1e293b;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+.live-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #2563eb;
+    margin-right: 6px;
+    animation: pulseDot 1.1s infinite ease-in-out;
+    vertical-align: middle;
 }
 .panel-card {
     background: #ffffff;
     border: 1px solid #e2e8f0;
     border-radius: 12px;
-    padding: 14px 16px;
+    padding: 13px 15px;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 .mcp-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    margin-top: 8px;
+    margin-top: 9px;
 }
 .mcp-item {
     border: 1px solid #e2e8f0;
     border-radius: 8px;
     padding: 8px 10px;
     background: #f8fafc;
-    font-size: 0.80rem;
+    font-size: 0.79rem;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 .mcp-item.active {
-    border-color: #3b82f6;
+    border-color: #2563eb;
     background: #eff6ff;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
 }
 .mcp-item.ok {
     border-color: #10b981;
@@ -161,12 +178,29 @@ APP_CSS = """
     border-color: #f59e0b;
     background: #fffbeb;
 }
+.mcp-trail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed #cbd5e1;
+}
+.mcp-trail-chip {
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 0.72rem;
+    color: #1e293b;
+}
 .pill {
     display: inline-block;
     padding: 2px 8px;
     border-radius: 999px;
-    font-size: 0.72rem;
+    font-size: 0.71rem;
     font-weight: 700;
+    letter-spacing: 0.01em;
 }
 .pill-ok { background: #d1fae5; color: #065f46; }
 .pill-run { background: #dbeafe; color: #1e40af; }
@@ -187,19 +221,80 @@ APP_CSS = """
     padding: 12px 14px;
 }
 .kpi-label { font-size: 0.78rem; color: #64748b; font-weight: 600; }
-.kpi-val { font-size: 1.4rem; color: #003781; font-weight: 800; margin-top: 4px; }
+.kpi-val { font-size: 1.35rem; color: #003781; font-weight: 800; margin-top: 4px; }
 .kpi-sub { font-size: 0.74rem; color: #059669; margin-top: 2px; font-weight: 600; }
 .source-box {
     background: #f8fafc;
     border: 1px solid #cbd5e1;
     border-left: 4px solid #0055b8;
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 12px 14px;
-    font-size: 0.86rem;
+    font-size: 0.85rem;
     color: #0f172a;
-    line-height: 1.5;
+    line-height: 1.55;
 }
-@media (max-width: 900px) {
+.sim-bar-track {
+    width: 100%;
+    height: 6px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 6px 0 9px 0;
+}
+.sim-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #0055b8 0%, #10b981 100%);
+    border-radius: 999px;
+}
+.react-details {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #0055b8;
+    border-radius: 10px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+}
+.react-details summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 0.84rem;
+    color: #003781;
+    user-select: none;
+}
+.react-step-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-top: 8px;
+    font-size: 0.80rem;
+    color: #1e293b;
+}
+.react-step-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-weight: 700;
+    color: #0f172a;
+}
+.react-step-obs {
+    background: #f1f5f9;
+    border-radius: 6px;
+    padding: 6px 8px;
+    margin-top: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    color: #334155;
+}
+.answer-divider {
+    border: 0;
+    border-top: 1px solid #e2e8f0;
+    margin: 10px 0;
+}
+@media (max-width: 1024px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .mcp-grid { grid-template-columns: 1fr; }
 }
@@ -217,6 +312,12 @@ APP_THEME = gr.themes.Soft(
 # Helper Render HTML & Format Transparansi
 # ---------------------------------------------------------------------------
 
+def _is_active_stage(stage_label: str) -> bool:
+    """Menentukan apakah agen sedang aktif memproses permintaan."""
+    lowered = stage_label.lower()
+    return any(k in lowered for k in ("menalar", "memanggil", "mengalirkan", "inisialisasi", "menghubungkan"))
+
+
 def _render_status_banner(
     stage_label: str,
     detail: str,
@@ -224,14 +325,22 @@ def _render_status_banner(
     turn_count: int = 0,
     ood_triggered: bool = False,
 ) -> str:
-    """Merender banner status eksekusi agen real-time."""
-    badge_cls = "pill-warn" if ood_triggered else ("pill-run" if "Menalar" in stage_label or "Memanggil" in stage_label or "Mengalirkan" in stage_label else "pill-ok")
+    """Merender banner status eksekusi agen real-time dengan indikator aktivitas yang jelas."""
+    active = _is_active_stage(stage_label)
     if "Galat" in stage_label or "Error" in stage_label:
         badge_cls = "pill-err"
+    elif ood_triggered or "Dihentikan" in stage_label or "Perlu Perhatian" in stage_label or "Kosong" in stage_label:
+        badge_cls = "pill-warn"
+    elif active:
+        badge_cls = "pill-run"
+    else:
+        badge_cls = "pill-ok"
+
+    dot_html = "<span class='live-dot'></span>" if active else ""
     return (
         f"<div class='status-bar-card'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;'>"
-        f"<div><span class='pill {badge_cls}'>{html.escape(stage_label)}</span> "
+        f"<div>{dot_html}<span class='pill {badge_cls}'>{html.escape(stage_label)}</span> "
         f"<strong style='margin-left:6px;'>{html.escape(detail)}</strong></div>"
         f"<div style='font-size:0.78rem;color:#475569;'>"
         f"Model: <code>{html.escape(model_used)}</code> · Turn Sesi: <b>{turn_count}</b>"
@@ -240,40 +349,47 @@ def _render_status_banner(
 
 
 def _format_details_trace(trace_steps: list[dict[str, Any]], trace_raw: list[str]) -> str:
-    """Membentuk blok <details> HTML ringkas dan transparan untuk disematkan pada pesan Chatbot."""
+    """Membentuk blok <details> HTML terstruktur dan terpisah rapi untuk pesan gr.Chatbot."""
     if not trace_steps and not trace_raw:
         return ""
 
-    lines: list[str] = []
     if trace_steps:
+        step_cards: list[str] = []
         for st in trace_steps:
-            it = st.get("iteration", "?")
-            action = st.get("action", "-")
-            status = st.get("status", "ok")
+            it = html.escape(str(st.get("iteration", "?")))
+            action = html.escape(str(st.get("action", "-")))
+            tool_type = html.escape(str(st.get("tool_type", "-")))
+            status = str(st.get("status", "success"))
             lat = st.get("latency_ms", 0.0)
-            thought = (st.get("thought") or "").strip()
+            pill_cls = "pill-ok" if status == "success" else ("pill-warn" if status in ("ood", "not_found") else "pill-err")
+            thought = html.escape((st.get("thought") or "-").strip())
             args = st.get("args") or {}
-            obs = (st.get("observation") or "").strip()
+            obs = (st.get("observation") or "-").strip()
             if len(obs) > 360:
                 obs = obs[:360] + "..."
-            lines.append(f"Iterasi {it} [{action} | {status} | {lat} ms]")
-            if thought:
-                lines.append(f"  Thought: {thought}")
-            if args:
-                lines.append(f"  Action Args: {args}")
-            if obs:
-                lines.append(f"  Observation: {obs}")
-            lines.append("")
+            args_html = f"<div><strong>Args:</strong> <code>{html.escape(str(args))}</code></div>" if args else ""
+            step_cards.append(
+                f"<div class='react-step-card'>"
+                f"<div class='react-step-head'>"
+                f"<span>Iterasi {it} · <code>{action}</code> <span style='color:#64748b;font-weight:500;'>({tool_type})</span></span>"
+                f"<span><span class='pill {pill_cls}'>{html.escape(status.upper())}</span> "
+                f"<span style='color:#64748b;font-size:0.72rem;margin-left:4px;'>{lat} ms</span></span>"
+                f"</div>"
+                f"<div><strong>Thought:</strong> {thought}</div>"
+                f"{args_html}"
+                f"<div class='react-step-obs'><strong>Observation:</strong> {html.escape(obs)}</div>"
+                f"</div>"
+            )
         summary_label = f"🔍 Jejak Penalaran Agen (ReAct Trace — {len(trace_steps)} langkah)"
+        inner_html = "".join(step_cards)
     else:
-        lines = trace_raw
         summary_label = "🔍 Jejak Penalaran Agen (ReAct Trace)"
+        inner_html = f"<div class='react-step-obs'>{html.escape(chr(10).join(trace_raw).strip())}</div>"
 
-    body = html.escape("\n".join(lines).strip())
     return (
-        f"<details>\n"
-        f"<summary><strong>{html.escape(summary_label)}</strong></summary>\n\n"
-        f"<pre style='white-space:pre-wrap;font-size:0.80rem;background:#f8fafc;padding:10px;border-radius:8px;border:1px solid #e2e8f0;color:#0f172a;'>{body}</pre>\n"
+        f"<details class='react-details'>"
+        f"<summary>{html.escape(summary_label)}</summary>"
+        f"{inner_html}"
         f"</details>"
     )
 
@@ -313,8 +429,12 @@ def _render_mcp_status_html(
     health: Optional[dict[str, Any]],
     mcp_calls: list[dict[str, Any]],
     active_tool: Optional[str] = None,
+    exec_state: Optional[str] = None,
 ) -> tuple[str, pd.DataFrame]:
-    """Merender kartu indikator status MCP Tools & subsistem serta tabel telemetri panggilan alat."""
+    """
+    Merender indikator status server FastMCP (Online/Offline), status eksekusi alat
+    (Idle / Memanggil Tool / Selesai / Error), status per-alat, serta riwayat panggilan pada respons ini.
+    """
     health = health or {}
     mcp_ok = health.get("mcp_ok", True)
     chroma_ok = health.get("chroma_ok", True)
@@ -325,8 +445,37 @@ def _render_mcp_status_html(
     api_present = health.get("api_key_present", bool(os.environ.get("GEMINI_API_KEY")))
 
     call_status_by_tool: dict[str, dict[str, Any]] = {}
+    has_error_call = False
     for c in mcp_calls:
         call_status_by_tool[c["tool_name"]] = c
+        if c.get("status") == "error":
+            has_error_call = True
+
+    if exec_state:
+        exec_label = exec_state
+        if "Error" in exec_state or "Gagal" in exec_state:
+            exec_pill_cls = "pill-err"
+        elif "Dihentikan" in exec_state:
+            exec_pill_cls = "pill-warn"
+        elif "Memanggil" in exec_state or "Menalar" in exec_state:
+            exec_pill_cls = "pill-run"
+        elif "Selesai" in exec_state:
+            exec_pill_cls = "pill-ok"
+        else:
+            exec_pill_cls = "pill-idle"
+    elif active_tool:
+        exec_label = f"Memanggil Tool: {active_tool}"
+        exec_pill_cls = "pill-run"
+    elif mcp_calls:
+        if has_error_call:
+            exec_label = f"Selesai dengan Koreksi ({len(mcp_calls)} panggilan)"
+            exec_pill_cls = "pill-warn"
+        else:
+            exec_label = f"Selesai ({len(mcp_calls)} panggilan)"
+            exec_pill_cls = "pill-ok"
+    else:
+        exec_label = "Idle"
+        exec_pill_cls = "pill-idle"
 
     cards_html: list[str] = []
     for tool_name, desc in ALL_MCP_TOOLS:
@@ -353,7 +502,6 @@ def _render_mcp_status_html(
             f"</div>"
         )
 
-    # Tambahkan status RAG ChromaDB
     rag_call = call_status_by_tool.get("cari_sop_internal")
     if active_tool == "cari_sop_internal":
         rag_cls, rag_badge, rag_meta = "active", "<span class='pill pill-run'>QUERYING</span>", "Mencari SOP ChromaDB..."
@@ -376,26 +524,45 @@ def _render_mcp_status_html(
         f"</div>"
     )
 
-    # Tambahkan status SQLite & API
     db_cls = "ok" if sqlite_ok else "err"
-    db_badge = f"<span class='pill {'pill-ok' if sqlite_ok else 'pill-err'}'>{'ONLINE' if sqlite_ok else 'ERROR'}</span>"
+    db_badge = f"<span class='pill {'pill-ok' if sqlite_ok else 'pill-err'}'>{'ONLINE' if sqlite_ok else 'OFFLINE'}</span>"
     api_badge = f"<span class='pill {'pill-ok' if api_present else 'pill-warn'}'>{'KEY SET' if api_present else 'NO KEY'}</span>"
     cards_html.append(
         f"<div class='mcp-item {db_cls}'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
         f"<code>SQLite & Gemini</code>{api_badge}</div>"
         f"<div style='color:#475569;margin-top:4px;font-size:0.74rem;'>"
-        f"DB: {sqlite_count} klaim {db_badge} · MCP probe: {latency} ms</div>"
+        f"DB: {sqlite_count} klaim {db_badge} · MCP: {latency} ms</div>"
         f"</div>"
     )
 
+    trail_html = ""
+    if mcp_calls:
+        chips = []
+        for idx, c in enumerate(mcp_calls, start=1):
+            st = c.get("status", "success")
+            mark = "✓" if st == "success" else ("🛡️" if st == "ood" else "!")
+            chips.append(
+                f"<span class='mcp-trail-chip'>"
+                f"#{idx} <code>{html.escape(str(c.get('tool_name')))}</code> "
+                f"({c.get('latency_ms', 0.0)} ms) {mark}"
+                f"</span>"
+            )
+        trail_html = f"<div class='mcp-trail'><span style='font-size:0.73rem;color:#475569;font-weight:600;align-self:center;'>Riwayat Respons:</span>{''.join(chips)}</div>"
+
+    server_badge_cls = "pill-ok" if mcp_ok else "pill-err"
+    server_badge_txt = "ONLINE (STDIO)" if mcp_ok else "OFFLINE / ERROR"
+
     summary_html = (
         f"<div class='panel-card'>"
-        f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
-        f"<strong style='color:#003781;font-size:0.92rem;'>🔌 Status FastMCP Server & Alat</strong>"
-        f"<span class='pill {'pill-ok' if mcp_ok else 'pill-err'}'>{'STDIO TERHUBUNG' if mcp_ok else 'CEK SERVER'}</span>"
-        f"</div>"
+        f"<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;'>"
+        f"<strong style='color:#003781;font-size:0.91rem;'>🔌 Status FastMCP Server &amp; Alat</strong>"
+        f"<div style='display:flex;gap:6px;align-items:center;flex-wrap:wrap;'>"
+        f"<span class='pill {exec_pill_cls}'>{html.escape(exec_label)}</span>"
+        f"<span class='pill {server_badge_cls}'>{server_badge_txt}</span>"
+        f"</div></div>"
         f"<div class='mcp-grid'>{''.join(cards_html)}</div>"
+        f"{trail_html}"
         f"</div>"
     )
 
@@ -431,7 +598,7 @@ def _render_sources_panel(
         header_html = (
             "<div class='panel-card' style='border-left:4px solid #f59e0b;'>"
             "<span class='pill pill-warn'>🛡️ SAFE REFUSAL AKTIF (OOD)</span>"
-            "<p style='margin:8px 0 0 0;font-size:0.84rem;color:#334155;'>"
+            "<p style='margin:8px 0 0 0;font-size:0.83rem;color:#334155;'>"
             "Skor kemiripan semantik berada di bawah ambang batas <code>OOD_THRESHOLD</code>. "
             "Agen menolak menjawab di luar domain SOP Allianz tanpa mengarang fakta.</p></div>"
         )
@@ -441,10 +608,10 @@ def _render_sources_panel(
         header_html = (
             "<div class='panel-card'>"
             "<span class='pill pill-idle'>MENUNGGU KUERI SOP</span>"
-            "<p style='margin:8px 0 0 0;font-size:0.84rem;color:#475569;'>"
-            "Kutipan dokumen SOP terhubung (<i>grounded sources</i>) akan tampil otomatis di sini saat agen memanggil RAG ChromaDB.</p></div>"
+            "<p style='margin:8px 0 0 0;font-size:0.83rem;color:#475569;'>"
+            "Kutipan dokumen SOP terhubung (<i>grounded sources</i>) dari ChromaDB akan tampil otomatis di sini saat agen merujuk kebijakan SOP.</p></div>"
         )
-        return header_html, gr.update(choices=[], value=None), "*Belum ada kutipan dokumen SOP yang diambil.*"
+        return header_html, gr.update(choices=[], value=None), "*Belum ada kutipan dokumen SOP yang diambil pada giliran ini.*"
 
     labels: list[str] = []
     source_map: dict[str, dict[str, Any]] = {}
@@ -455,6 +622,7 @@ def _render_sources_panel(
 
     chosen_label = selected_label if selected_label in source_map else labels[0]
     chosen = source_map[chosen_label]
+    sim_pct = max(0, min(100, int(round(float(chosen["similarity"]) * 100))))
 
     header_html = (
         f"<div class='panel-card' style='border-left:4px solid #10b981;'>"
@@ -463,20 +631,22 @@ def _render_sources_panel(
         f"<span class='pill pill-ok'>GROUNDED SOP</span>"
         f"</div>"
         f"<p style='margin:6px 0 0 0;font-size:0.79rem;color:#475569;'>"
-        f"Pilih sumber di bawah untuk meninjau potongan teks SOP asli beserta skor cosine similarity.</p></div>"
+        f"Pilih sumber di dropdown untuk memeriksa cuplikan isi SOP asli beserta skor relevansi.</p></div>"
     )
 
     preview_html = (
         f"<div class='source-box'>"
-        f"<div style='display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px;'>"
+        f"<div style='display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:4px;'>"
         f"<span><strong>Dokumen:</strong> <code>{html.escape(chosen['source'])}</code></span>"
-        f"<span class='pill pill-ok'>Cosine Sim: {chosen['similarity']:.4f}</span>"
+        f"<span class='pill pill-ok'>Cosine Sim: {chosen['similarity']:.4f} ({sim_pct}%)</span>"
         f"</div>"
+        f"<div class='sim-bar-track'><div class='sim-bar-fill' style='width:{sim_pct}%;'></div></div>"
         f"<div style='font-size:0.80rem;color:#475569;margin-bottom:8px;'>"
         f"<strong>Bagian:</strong> {html.escape(chosen['section'])} · "
         f"<strong>Chunk ID:</strong> <code>{html.escape(chosen['chunk_id'])}</code>"
         f"</div>"
-        f"<div style='white-space:pre-wrap;font-size:0.84rem;color:#0f172a;'>{html.escape(chosen['text'])}</div>"
+        f"<div style='white-space:pre-wrap;font-size:0.83rem;color:#0f172a;background:#ffffff;padding:10px;border-radius:6px;border:1px solid #e2e8f0;'>"
+        f"{html.escape(chosen['text'])}</div>"
         f"</div>"
     )
 
@@ -485,12 +655,22 @@ def _render_sources_panel(
 
 def _on_select_source(selected_label: str, sources: list[dict[str, Any]], ood_triggered: bool) -> str:
     """Memperbarui pratinjau dokumen SOP ketika pengguna memilih sumber sitasi berbeda."""
-    _, _, preview_html = _render_sources_panel(sources or [], ood_triggered, selected_label=selected_label)
-    return preview_html
+    try:
+        _, _, preview_html = _render_sources_panel(sources or [], ood_triggered, selected_label=selected_label)
+        return preview_html
+    except Exception as exc:
+        return f"<div class='source-box'>⚠️ Gagal memuat pratinjau sumber: {html.escape(str(exc))}</div>"
+
+
+def _compose_assistant_bubble(details_block: str, body_text: str) -> str:
+    """Menyusun konten gelembung asisten dengan pemisah visual jelas antara trace dan jawaban akhir."""
+    if details_block and body_text:
+        return f"{details_block}<hr class='answer-divider'/>\n\n{body_text}"
+    return details_block or body_text
 
 
 # ---------------------------------------------------------------------------
-# Handler Chat Streaming & Manajemen Sesi Multi-Turn
+# Handler Chat Streaming, Stop Generation & Manajemen Sesi Multi-Turn
 # ---------------------------------------------------------------------------
 
 async def handle_chat_stream(
@@ -509,8 +689,9 @@ async def handle_chat_stream(
     Mengalirkan progres ReAct, token jawaban final, grounded sources, dan status MCP secara live.
     """
     clean_query = (user_message or "").strip()
+    turn_num = len(session_turns or []) // 2
     if not clean_query:
-        status_html = _render_status_banner("Input Kosong", "Masukkan pertanyaan terlebih dahulu.", model_choice, len(session_turns) // 2)
+        status_html = _render_status_banner("Input Kosong", "Masukkan pertanyaan terlebih dahulu.", model_choice, turn_num)
         yield (
             "",
             chatbot_messages,
@@ -532,11 +713,11 @@ async def handle_chat_stream(
     updated_chat.append({"role": "user", "content": clean_query})
     updated_chat.append({"role": "assistant", "content": "⏳ *Menghubungkan ke agen ReAct, RAG ChromaDB, dan FastMCP...*"})
 
-    preferred = None if model_choice.startswith("Auto") else model_choice
+    preferred = None if (model_choice or "").startswith("Auto") else model_choice
     resolved_key = (api_key_override or "").strip() or os.environ.get("GEMINI_API_KEY", "")
 
-    turn_num = (len(session_turns) // 2) + 1
-    mcp_html, df_mcp = _render_mcp_status_html(health_state, [])
+    next_turn = turn_num + 1
+    mcp_html, df_mcp = _render_mcp_status_html(health_state, [], exec_state="Menghubungkan Server MCP...")
     src_head, src_drop, src_prev = _render_sources_panel([], False)
 
     yield (
@@ -546,7 +727,7 @@ async def handle_chat_stream(
         [],
         [],
         False,
-        _render_status_banner("Inisialisasi", "Memulai siklus ReAct...", preferred or PRIMARY_MODEL, turn_num),
+        _render_status_banner("Inisialisasi", "Memulai siklus ReAct...", preferred or PRIMARY_MODEL, next_turn),
         mcp_html,
         df_mcp,
         src_head,
@@ -581,29 +762,57 @@ async def handle_chat_stream(
             last_trace_raw = event.get("trace", [])
             active_tool = event.get("tool_name") if stage == "tool_start" else None
 
-            mcp_html, df_mcp = _render_mcp_status_html(health_state, last_calls, active_tool=active_tool)
+            if stage == "thinking":
+                exec_state = f"Menalar (Iterasi {event.get('iteration', 1)})"
+            elif stage == "tool_start":
+                exec_state = f"Memanggil Tool: {active_tool}"
+            elif stage == "answer_token":
+                exec_state = "Menyusun Jawaban Final"
+            elif stage == "done":
+                exec_state = f"Selesai ({len(last_calls)} panggilan)" if last_calls else "Selesai (Tanpa Tool)"
+            else:
+                exec_state = None
+
+            mcp_html, df_mcp = _render_mcp_status_html(
+                health_state,
+                last_calls,
+                active_tool=active_tool,
+                exec_state=exec_state,
+            )
             src_head, src_drop, src_prev = _render_sources_panel(last_sources, last_ood)
             trace_md = _format_trace_markdown(last_trace_steps, last_trace_raw)
 
             if stage == "answer_token":
                 final_answer = event.get("partial_answer", "")
-                details_block = _format_details_trace(last_trace_steps, last_trace_raw) if (embed_details_in_chat and (last_trace_steps or last_trace_raw)) else ""
-                bubble = f"{details_block}\n\n{final_answer}".strip() if details_block else final_answer
+                details_block = (
+                    _format_details_trace(last_trace_steps, last_trace_raw)
+                    if (embed_details_in_chat and (last_trace_steps or last_trace_raw))
+                    else ""
+                )
+                bubble = _compose_assistant_bubble(details_block, final_answer)
                 updated_chat[-1] = {"role": "assistant", "content": bubble or "⏳ *Menyusun jawaban...*"}
                 stage_label = "Mengalirkan Jawaban"
             elif stage == "done":
                 final_answer = event.get("partial_answer", "")
-                details_block = _format_details_trace(last_trace_steps, last_trace_raw) if (embed_details_in_chat and (last_trace_steps or last_trace_raw)) else ""
-                bubble = f"{details_block}\n\n{final_answer}".strip() if details_block else final_answer
+                details_block = (
+                    _format_details_trace(last_trace_steps, last_trace_raw)
+                    if (embed_details_in_chat and (last_trace_steps or last_trace_raw))
+                    else ""
+                )
+                bubble = _compose_assistant_bubble(details_block, final_answer)
                 updated_chat[-1] = {"role": "assistant", "content": bubble}
                 stage_label = "Selesai" if not last_ood else "Safe Refusal (OOD)"
             else:
                 status_text = event.get("status_text", "Memproses...")
-                live_trace_preview = _format_details_trace(last_trace_steps, last_trace_raw) if (embed_details_in_chat and last_trace_steps) else ""
+                live_trace_preview = (
+                    _format_details_trace(last_trace_steps, last_trace_raw)
+                    if (embed_details_in_chat and last_trace_steps)
+                    else ""
+                )
                 progress_line = f"⏳ *{status_text}*"
                 updated_chat[-1] = {
                     "role": "assistant",
-                    "content": f"{live_trace_preview}\n\n{progress_line}".strip() if live_trace_preview else progress_line,
+                    "content": _compose_assistant_bubble(live_trace_preview, progress_line),
                 }
                 stage_label = "Memanggil Alat" if stage == "tool_start" else ("Hasil Alat" if stage == "tool_result" else "Menalar")
 
@@ -611,7 +820,7 @@ async def handle_chat_stream(
                 stage_label,
                 event.get("status_text", ""),
                 used_model,
-                turn_num,
+                next_turn,
                 ood_triggered=last_ood,
             )
 
@@ -632,8 +841,12 @@ async def handle_chat_stream(
             )
 
         new_session = list(session_turns or [])
-        new_session.append({"role": "user", "content": clean_query})
-        new_session.append({"role": "assistant", "content": final_answer})
+        if final_answer.strip():
+            new_session.append({"role": "user", "content": clean_query})
+            new_session.append({"role": "assistant", "content": final_answer})
+
+        final_exec = f"Selesai ({len(last_calls)} panggilan)" if last_calls else "Selesai (Tanpa Tool)"
+        final_mcp_html, final_df_mcp = _render_mcp_status_html(health_state, last_calls, exec_state=final_exec)
 
         yield (
             "",
@@ -642,22 +855,30 @@ async def handle_chat_stream(
             last_sources,
             last_calls,
             last_ood,
-            _render_status_banner("Selesai" if not last_ood else "Safe Refusal (OOD)", f"Jawaban selesai dalam {len(last_trace_steps)} langkah.", used_model, turn_num, ood_triggered=last_ood),
-            mcp_html,
-            df_mcp,
+            _render_status_banner(
+                "Selesai" if not last_ood else "Safe Refusal (OOD)",
+                f"Jawaban selesai dalam {len(last_trace_steps)} langkah.",
+                used_model,
+                len(new_session) // 2,
+                ood_triggered=last_ood,
+            ),
+            final_mcp_html,
+            final_df_mcp,
             src_head,
             src_drop,
             src_prev,
             _format_trace_markdown(last_trace_steps, last_trace_raw),
         )
 
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         err_msg = (
             f"⚠️ **Terjadi kendala saat memproses permintaan:** `{exc}`\n\n"
-            "Pastikan `GEMINI_API_KEY` valid di environment variable atau isi melalui panel **⚙️ Kontrol Human-Agency & Sesi**."
+            "Pastikan `GEMINI_API_KEY` valid di environment variable atau isi melalui panel **⚙️ Kontrol Human-Agency & Konfigurasi Sesi**."
         )
         updated_chat[-1] = {"role": "assistant", "content": err_msg}
-        mcp_html, df_mcp = _render_mcp_status_html(health_state, last_calls)
+        mcp_html, df_mcp = _render_mcp_status_html(health_state, last_calls, exec_state="Error Eksekusi")
         src_head, src_drop, src_prev = _render_sources_panel(last_sources, last_ood)
         yield (
             "",
@@ -676,10 +897,38 @@ async def handle_chat_stream(
         )
 
 
+def handle_stop_generation(
+    chatbot_messages: list[dict[str, Any]],
+    health_state: dict[str, Any],
+    last_calls: list[dict[str, Any]],
+    session_turns: list[dict[str, Any]],
+    model_choice: str,
+) -> tuple[list[dict[str, Any]], str, str, pd.DataFrame]:
+    """Merapikan UI secara elegan ketika pengguna menekan tombol Hentikan (Human-in-the-Loop)."""
+    updated_chat = list(chatbot_messages or [])
+    if updated_chat and updated_chat[-1].get("role") == "assistant":
+        content = str(updated_chat[-1].get("content", ""))
+        if content.strip().startswith("⏳"):
+            updated_chat[-1] = {"role": "assistant", "content": "> ⏹️ *Generasi respons dihentikan oleh pengguna.*"}
+        elif "Generasi respons dihentikan oleh pengguna" not in content:
+            updated_chat[-1] = {"role": "assistant", "content": f"{content}\n\n> ⏹️ *Generasi respons dihentikan oleh pengguna.*"}
+
+    preferred = PRIMARY_MODEL if (model_choice or "").startswith("Auto") else (model_choice or PRIMARY_MODEL)
+    turn_num = len(session_turns or []) // 2
+    status_html = _render_status_banner(
+        "Dihentikan Pengguna",
+        "Generasi dihentikan. Anda dapat mengubah prompt atau melanjutkan percakapan.",
+        preferred,
+        turn_num,
+    )
+    mcp_html, df_mcp = _render_mcp_status_html(health_state, last_calls or [], active_tool=None, exec_state="Dihentikan")
+    return updated_chat, status_html, mcp_html, df_mcp
+
+
 def reset_session(health_state: dict[str, Any]) -> tuple[Any, ...]:
     """Mengatur ulang riwayat percakapan multi-turn dan panel transparansi."""
     init_chat = [{"role": "assistant", "content": WELCOME_MESSAGE}]
-    mcp_html, df_mcp = _render_mcp_status_html(health_state, [])
+    mcp_html, df_mcp = _render_mcp_status_html(health_state, [], exec_state="Idle")
     src_head, src_drop, src_prev = _render_sources_panel([], False)
     status_html = _render_status_banner("Sesi Baru Siap", "Konteks percakapan multi-turn telah direset.", PRIMARY_MODEL, 0)
     return (
@@ -705,54 +954,69 @@ def export_audit_transcript(
     last_calls: list[dict[str, Any]],
 ) -> Optional[str]:
     """Menghasilkan file laporan audit sesi multi-turn (.md) untuk diunduh pengguna."""
-    lines = [
-        "# Laporan Audit Sesi — Allianz Claim AI Copilot",
-        f"- **Waktu Ekspor:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        f"- **Total Giliran Dialog:** {len(session_turns) // 2}",
-        "",
-        "## Riwayat Percakapan Multi-Turn",
-    ]
-    if not session_turns:
-        lines.append("_Belum ada percakapan._")
-    else:
-        for idx, msg in enumerate(session_turns, start=1):
-            role = "Pengguna" if msg.get("role") == "user" else "AI Copilot"
-            lines.append(f"### {idx}. {role}\n{msg.get('content', '')}\n")
+    try:
+        turns = session_turns or []
+        sources = last_sources or []
+        calls = last_calls or []
 
-    lines.append("## Telemetri Alat MCP & RAG (Turn Terakhir)")
-    if last_calls:
-        for c in last_calls:
-            lines.append(
-                f"- Iterasi {c.get('iteration')}: `{c.get('tool_name')}` ({c.get('tool_type')}) "
-                f"→ **{c.get('status')}** ({c.get('latency_ms')} ms) — {c.get('summary')}"
-            )
-    else:
-        lines.append("_Tidak ada panggilan alat pada turn terakhir._")
+        lines = [
+            "# Laporan Audit Sesi — Allianz Claim AI Copilot",
+            f"- **Waktu Ekspor:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            f"- **Total Giliran Dialog:** {len(turns) // 2}",
+            "",
+            "## Riwayat Percakapan Multi-Turn",
+        ]
+        if not turns:
+            lines.append("_Belum ada percakapan._")
+        else:
+            for idx, msg in enumerate(turns, start=1):
+                role = "Pengguna" if msg.get("role") == "user" else "AI Copilot"
+                lines.append(f"### {idx}. {role}\n{msg.get('content', '')}\n")
 
-    lines.append("\n## Grounded Sources (Turn Terakhir)")
-    if last_sources:
-        for s in last_sources:
-            lines.append(f"- `{s['source']}` | {s['section']} (Sim: {s['similarity']:.4f})")
-    else:
-        lines.append("_Tidak ada chunk SOP terlampir pada turn terakhir._")
+        lines.append("## Telemetri Alat MCP & RAG (Turn Terakhir)")
+        if calls:
+            for c in calls:
+                lines.append(
+                    f"- Iterasi {c.get('iteration')}: `{c.get('tool_name')}` ({c.get('tool_type')}) "
+                    f"→ **{c.get('status')}** ({c.get('latency_ms')} ms) — {c.get('summary')}"
+                )
+        else:
+            lines.append("_Tidak ada panggilan alat pada turn terakhir._")
 
-    out_path = Path(tempfile.gettempdir()) / f"audit_sesi_allianz_{int(time.time())}.md"
-    out_path.write_text("\n".join(lines), encoding="utf-8")
-    return str(out_path)
+        lines.append("\n## Grounded Sources (Turn Terakhir)")
+        if sources:
+            for s in sources:
+                lines.append(f"- `{s.get('source', '-')}` | {s.get('section', '-')} (Sim: {float(s.get('similarity', 0.0)):.4f})")
+        else:
+            lines.append("_Tidak ada chunk SOP terlampir pada turn terakhir._")
+
+        out_path = Path(tempfile.gettempdir()) / f"audit_sesi_allianz_{int(time.time())}.md"
+        out_path.write_text("\n".join(lines), encoding="utf-8")
+        return str(out_path)
+    except Exception:
+        return None
 
 
 async def refresh_health_state() -> tuple[dict[str, Any], str, str]:
-    """Menjalankan probe langsung ke ChromaDB, SQLite, dan FastMCP Server."""
-    health = await probe_system_health()
-    mcp_html, _ = _render_mcp_status_html(health, [])
-    banner = _render_status_banner(
-        "Sistem Siap" if health.get("mcp_ok") and health.get("chroma_ok") else "Perlu Perhatian",
-        f"ChromaDB: {health.get('chroma_count', 0)} chunk · SQLite: {health.get('sqlite_count', 0)} klaim · "
-        f"MCP Tools: {len(health.get('mcp_tools', []))} aktif ({health.get('mcp_latency_ms', 0)} ms)",
-        PRIMARY_MODEL,
-        0,
-    )
-    return health, mcp_html, banner
+    """Menjalankan probe langsung ke ChromaDB, SQLite, dan FastMCP Server serta warm-up RAG."""
+    try:
+        start_background_rag_warmup()
+        health = await probe_system_health()
+        mcp_html, _ = _render_mcp_status_html(health, [], exec_state="Idle")
+        all_ok = health.get("mcp_ok") and health.get("chroma_ok") and health.get("sqlite_ok")
+        banner = _render_status_banner(
+            "Sistem Siap" if all_ok else "Perlu Perhatian",
+            f"ChromaDB: {health.get('chroma_count', 0)} chunk · SQLite: {health.get('sqlite_count', 0)} klaim · "
+            f"MCP Tools: {len(health.get('mcp_tools', []))} aktif ({health.get('mcp_latency_ms', 0)} ms)",
+            PRIMARY_MODEL,
+            0,
+        )
+        return health, mcp_html, banner
+    except Exception as exc:
+        err_health = {"mcp_ok": False, "chroma_ok": False, "sqlite_ok": False, "error": str(exc)}
+        mcp_html, _ = _render_mcp_status_html(err_health, [], exec_state="Error Probe")
+        banner = _render_status_banner("Perlu Perhatian", f"Gagal memeriksa kesehatan sistem: {exc}", PRIMARY_MODEL, 0)
+        return err_health, mcp_html, banner
 
 
 # ---------------------------------------------------------------------------
@@ -761,217 +1025,239 @@ async def refresh_health_state() -> tuple[dict[str, Any], str, str]:
 
 def run_m1_ucs_simulation(start_node: str, goal_node: str) -> tuple[str, pd.DataFrame]:
     """Menjalankan algoritma Uniform Cost Search (Milestone 1) untuk simulator web."""
-    res = hitung_rute_ucs(start_node, goal_node)
-    if res.get("status") != "success":
-        return f"⚠️ **Gagal:** {res.get('message', 'Rute tidak ditemukan.')}", pd.DataFrame()
+    try:
+        res = hitung_rute_ucs(start_node, goal_node)
+        if res.get("status") != "success":
+            return f"⚠️ **Gagal:** {res.get('message', 'Rute tidak ditemukan.')}", pd.DataFrame()
 
-    optimal_time = res["total_waktu_menit"]
-    rute = res["rute_optimal"]
-    steps = rute.split(" -> ")
-    rows = []
-    cumulative = 0
-    for i in range(len(steps) - 1):
-        u, v = steps[i], steps[i + 1]
-        w = GRAPH_ALLIANZ[u][v]
-        cumulative += w
-        rows.append({"Langkah": i + 1, "Dari Tahap": u, "Ke Tahap": v, "Durasi (Menit)": w, "Kumulatif (Menit)": cumulative})
+        optimal_time = res["total_waktu_menit"]
+        rute = res["rute_optimal"]
+        steps = rute.split(" -> ")
+        rows = []
+        cumulative = 0
+        for i in range(len(steps) - 1):
+            u, v = steps[i], steps[i + 1]
+            w = GRAPH_ALLIANZ[u][v]
+            cumulative += w
+            rows.append({"Langkah": i + 1, "Dari Tahap": u, "Ke Tahap": v, "Durasi (Menit)": w, "Kumulatif (Menit)": cumulative})
 
-    comparison = ""
-    if start_node == "Pengajuan" and goal_node == "Pencairan":
-        comparison = (
-            "\n\n**Perbandingan Efisiensi Bisnis:**\n"
-            "- Jalur Konvensional (`Pengajuan -> Verifikasi_RS -> Persetujuan -> Pencairan`): **40 menit**\n"
-            f"- Jalur Optimal UCS (`{rute}`): **{optimal_time} menit** *(lebih cepat 25% / hemat 10 menit)*"
+        comparison = ""
+        if start_node == "Pengajuan" and goal_node == "Pencairan":
+            comparison = (
+                "\n\n**Perbandingan Efisiensi Bisnis:**\n"
+                "- Jalur Konvensional (`Pengajuan -> Verifikasi_RS -> Persetujuan -> Pencairan`): **40 menit**\n"
+                f"- Jalur Optimal UCS (`{rute}`): **{optimal_time} menit** *(lebih cepat 25% / hemat 10 menit)*"
+            )
+
+        summary_md = (
+            f"### ✅ Rute Optimal Ditemukan (Uniform Cost Search)\n"
+            f"- **Jalur Tercepat:** `{rute}`\n"
+            f"- **Total Estimasi Durasi:** **{optimal_time} menit** ({len(steps) - 1} transisi tahap)"
+            f"{comparison}"
         )
-
-    summary_md = (
-        f"### ✅ Rute Optimal Ditemukan (Uniform Cost Search)\n"
-        f"- **Jalur Tercepat:** `{rute}`\n"
-        f"- **Total Estimasi Durasi:** **{optimal_time} menit** ({len(steps) - 1} transisi tahap)"
-        f"{comparison}"
-    )
-    return summary_md, pd.DataFrame(rows)
+        return summary_md, pd.DataFrame(rows)
+    except Exception as exc:
+        return f"⚠️ **Galat Simulator UCS:** `{exc}`", pd.DataFrame()
 
 
 def run_m2_scheduler(skala: str, metode: str) -> tuple[str, pd.DataFrame]:
     """Menjalankan solver penjadwalan staf verifikator klaim (Milestone 2: CSP AC-3+MRV / GA)."""
-    is_small = "Kecil" in skala
-    problem = generate_allianz_problem_small() if is_small else generate_allianz_problem_large()
+    try:
+        is_small = "Kecil" in (skala or "")
+        problem = generate_allianz_problem_small() if is_small else generate_allianz_problem_large()
 
-    if "CSP" in metode:
-        assignment, stats = CSPSolver(problem).solve(use_ac3=True)
-        algo_label = "CSP (AC-3 + Backtracking MRV + LCV)"
-    else:
-        assignment, stats = GASolver(problem, pop_size=60, generations=50, random_seed=42).solve()
-        algo_label = "Genetic Algorithm (Tournament + Elitism)"
+        if "CSP" in (metode or ""):
+            assignment, stats = CSPSolver(problem).solve(use_ac3=True)
+            algo_label = "CSP (AC-3 + Backtracking MRV + LCV)"
+        else:
+            assignment, stats = GASolver(problem, pop_size=60, generations=50, random_seed=42).solve()
+            algo_label = "Genetic Algorithm (Tournament + Elitism)"
 
-    solved = stats.get("solved", False)
-    exec_ms = stats.get("execution_time_ms", 0.0)
-    extra = (
-        f"- **Nodes Expanded:** `{stats.get('nodes_expanded')}` | **Backtracks:** `{stats.get('backtracks_count')}`"
-        if "CSP" in metode
-        else f"- **Best Fitness:** `{stats.get('best_fitness', 0):.2f}` | **Hard Violations:** `{stats.get('final_hard_violations')}`"
-    )
+        solved = stats.get("solved", False)
+        exec_ms = stats.get("execution_time_ms", 0.0)
+        extra = (
+            f"- **Nodes Expanded:** `{stats.get('nodes_expanded')}` | **Backtracks:** `{stats.get('backtracks_count')}`"
+            if "CSP" in (metode or "")
+            else f"- **Best Fitness:** `{stats.get('best_fitness', 0):.2f}` | **Hard Violations:** `{stats.get('final_hard_violations')}`"
+        )
 
-    summary_md = (
-        f"### {'✅ Solusi Jadwal Sah Ditemukan' if solved else '⚠️ Solusi Belum Konvergen Penuh'}\n"
-        f"- **Algoritma:** {algo_label}\n"
-        f"- **Skala Masalah:** {len(problem.variables)} slot penugasan ({problem.days} hari × {len(problem.shifts)} shift × {len(problem.stages)} tahap), {len(problem.all_staff)} staf verifikator\n"
-        f"- **Waktu Konvergensi:** **{exec_ms} ms**\n"
-        f"{extra}"
-    )
+        summary_md = (
+            f"### {'✅ Solusi Jadwal Sah Ditemukan' if solved else '⚠️ Solusi Belum Konvergen Penuh'}\n"
+            f"- **Algoritma:** {algo_label}\n"
+            f"- **Skala Masalah:** {len(problem.variables)} slot penugasan ({problem.days} hari × {len(problem.shifts)} shift × {len(problem.stages)} tahap), {len(problem.all_staff)} staf verifikator\n"
+            f"- **Waktu Konvergensi:** **{exec_ms} ms**\n"
+            f"{extra}"
+        )
 
-    rows = []
-    if assignment:
-        for var in sorted(assignment, key=lambda v: (v.day, v.shift, v.stage)):
-            staff = assignment[var]
-            rows.append(
-                {
-                    "Hari": f"Hari {var.day}",
-                    "Shift": var.shift,
-                    "Tahap Verifikasi": var.stage,
-                    "ID Staf": staff.id,
-                    "Nama Evaluator": staff.name,
-                    "Max Shift/Minggu": staff.max_shifts_per_week,
-                    "Preferensi Shift": staff.preferred_shift or "-",
-                }
-            )
-    return summary_md, pd.DataFrame(rows)
+        rows = []
+        if assignment:
+            for var in sorted(assignment, key=lambda v: (v.day, v.shift, v.stage)):
+                staff = assignment[var]
+                rows.append(
+                    {
+                        "Hari": f"Hari {var.day}",
+                        "Shift": var.shift,
+                        "Tahap Verifikasi": var.stage,
+                        "ID Staf": staff.id,
+                        "Nama Evaluator": staff.name,
+                        "Max Shift/Minggu": staff.max_shifts_per_week,
+                        "Preferensi Shift": staff.preferred_shift or "-",
+                    }
+                )
+        return summary_md, pd.DataFrame(rows)
+    except Exception as exc:
+        return f"⚠️ **Galat Solver Penjadwalan:** `{exc}`", pd.DataFrame()
 
 
 def run_m3_rag_inspector(query: str, top_k: int, threshold: float) -> tuple[str, pd.DataFrame]:
     """Menjalankan pencarian semantik langsung pada ChromaDB (Milestone 3) beserta uji ambang OOD."""
-    if not query or not query.strip():
-        return "⚠️ Masukkan kueri pencarian SOP terlebih dahulu.", pd.DataFrame()
+    try:
+        if not query or not query.strip():
+            return "⚠️ Masukkan kueri pencarian SOP terlebih dahulu.", pd.DataFrame()
 
-    res = cari_sop_terstruktur(query=query.strip(), n_results=int(top_k), threshold=float(threshold))
-    top_sim = res.get("top_similarity", 0.0)
-    if res.get("is_ood"):
+        res = cari_sop_terstruktur(query=query.strip(), n_results=int(top_k), threshold=float(threshold))
+        top_sim = res.get("top_similarity", 0.0)
+        if res.get("is_ood"):
+            summary = (
+                f"### 🛡️ Keputusan: OUT-OF-DOMAIN (Ditolak)\n"
+                f"- **Top Cosine Similarity:** `{top_sim:.4f}` < Ambang Batas `{threshold:.2f}`\n"
+                f"- **Pesan Sistem:** {res.get('text')}"
+            )
+            return summary, pd.DataFrame(columns=["Chunk ID", "Dokumen Sumber", "Bagian", "Cosine Sim", "Cuplikan Teks"])
+
+        rows = [
+            {
+                "Chunk ID": c["chunk_id"],
+                "Dokumen Sumber": c["source"],
+                "Bagian": c["section"],
+                "Cosine Sim": c["similarity"],
+                "Cuplikan Teks": c["text"][:280] + ("..." if len(c["text"]) > 280 else ""),
+            }
+            for c in res.get("chunks", [])
+        ]
         summary = (
-            f"### 🛡️ Keputusan: OUT-OF-DOMAIN (Ditolak)\n"
-            f"- **Top Cosine Similarity:** `{top_sim:.4f}` < Ambang Batas `{threshold:.2f}`\n"
-            f"- **Pesan Sistem:** {res.get('text')}"
+            f"### ✅ Keputusan: IN-DOMAIN ({len(rows)} Chunk Lolos Ambang Batas)\n"
+            f"- **Top Cosine Similarity:** `{top_sim:.4f}` ≥ Ambang Batas `{threshold:.2f}`\n"
+            f"- **Koleksi ChromaDB:** `{COLLECTION_NAME}`"
         )
-        return summary, pd.DataFrame(columns=["Chunk ID", "Dokumen Sumber", "Bagian", "Cosine Sim", "Cuplikan Teks"])
-
-    rows = [
-        {
-            "Chunk ID": c["chunk_id"],
-            "Dokumen Sumber": c["source"],
-            "Bagian": c["section"],
-            "Cosine Sim": c["similarity"],
-            "Cuplikan Teks": c["text"][:280] + ("..." if len(c["text"]) > 280 else ""),
-        }
-        for c in res.get("chunks", [])
-    ]
-    summary = (
-        f"### ✅ Keputusan: IN-DOMAIN ({len(rows)} Chunk Lolos Ambang Batas)\n"
-        f"- **Top Cosine Similarity:** `{top_sim:.4f}` ≥ Ambang Batas `{threshold:.2f}`\n"
-        f"- **Koleksi ChromaDB:** `{COLLECTION_NAME}`"
-    )
-    return summary, pd.DataFrame(rows)
+        return summary, pd.DataFrame(rows)
+    except Exception as exc:
+        return f"⚠️ **Galat Pencarian RAG ChromaDB:** `{exc}`", pd.DataFrame()
 
 
 def load_claims_table(status_filter: str = "Semua") -> tuple[pd.DataFrame, str, Any]:
     """Memuat tabel klaim operasional dari SQLite beserta HTML KPI dan grafik distribusi."""
-    with _get_db_connection() as conn:
-        rows = conn.execute(
-            """
-            SELECT no_klaim, nasabah, jenis, status, polis_aktif, limit_tahunan, klaim_diajukan
-            FROM klaim
-            ORDER BY no_klaim DESC
-            """
-        ).fetchall()
+    try:
+        with _get_db_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT no_klaim, nasabah, jenis, status, polis_aktif, limit_tahunan, klaim_diajukan
+                FROM klaim
+                ORDER BY no_klaim DESC
+                """
+            ).fetchall()
 
-    raw_df = pd.DataFrame([dict(r) for r in rows])
-    total_klaim = len(raw_df)
-    total_nominal = int(raw_df["klaim_diajukan"].sum()) if not raw_df.empty else 0
-    aktif_count = int(raw_df["polis_aktif"].sum()) if not raw_df.empty else 0
-    audit_count = int((raw_df["status"] == "Audit Fraud").sum()) if not raw_df.empty else 0
+        raw_df = pd.DataFrame([dict(r) for r in rows])
+        total_klaim = len(raw_df)
+        total_nominal = int(raw_df["klaim_diajukan"].sum()) if not raw_df.empty else 0
+        aktif_count = int(raw_df["polis_aktif"].sum()) if not raw_df.empty else 0
+        audit_count = int((raw_df["status"] == "Audit Fraud").sum()) if not raw_df.empty else 0
 
-    kpi_html = (
-        "<div class='kpi-grid'>"
-        f"<div class='kpi-box'><div class='kpi-label'>Total Klaim SQLite</div><div class='kpi-val'>{total_klaim}</div><div class='kpi-sub'>data/klaim.db</div></div>"
-        f"<div class='kpi-box'><div class='kpi-label'>Polis Aktif</div><div class='kpi-val'>{aktif_count}/{total_klaim}</div><div class='kpi-sub'>Terverifikasi</div></div>"
-        f"<div class='kpi-box'><div class='kpi-label'>Antrean Audit Fraud</div><div class='kpi-val'>{audit_count}</div><div class='kpi-sub'>Perlu Tinjauan HITL</div></div>"
-        f"<div class='kpi-box'><div class='kpi-label'>Total Pengajuan</div><div class='kpi-val'>Rp {total_nominal:,.0f}</div><div class='kpi-sub'>Akumulasi Aktif</div></div>"
-        "</div>"
-    ).replace(",", ".")
+        kpi_html = (
+            "<div class='kpi-grid'>"
+            f"<div class='kpi-box'><div class='kpi-label'>Total Klaim SQLite</div><div class='kpi-val'>{total_klaim}</div><div class='kpi-sub'>data/klaim.db</div></div>"
+            f"<div class='kpi-box'><div class='kpi-label'>Polis Aktif</div><div class='kpi-val'>{aktif_count}/{total_klaim}</div><div class='kpi-sub'>Terverifikasi</div></div>"
+            f"<div class='kpi-box'><div class='kpi-label'>Antrean Audit Fraud</div><div class='kpi-val'>{audit_count}</div><div class='kpi-sub'>Perlu Tinjauan HITL</div></div>"
+            f"<div class='kpi-box'><div class='kpi-label'>Total Pengajuan</div><div class='kpi-val'>Rp {total_nominal:,.0f}</div><div class='kpi-sub'>Akumulasi Aktif</div></div>"
+            "</div>"
+        ).replace(",", ".")
 
-    if not raw_df.empty and status_filter != "Semua":
-        filtered = raw_df[raw_df["status"] == status_filter].copy()
-    else:
-        filtered = raw_df.copy()
+        if not raw_df.empty and status_filter != "Semua":
+            filtered = raw_df[raw_df["status"] == status_filter].copy()
+        else:
+            filtered = raw_df.copy()
 
-    if not filtered.empty:
-        display_df = pd.DataFrame(
-            {
-                "No. Klaim": filtered["no_klaim"],
-                "Nasabah": filtered["nasabah"],
-                "Jenis": filtered["jenis"],
-                "Nominal Diajukan": filtered["klaim_diajukan"].apply(lambda x: f"Rp {x:,.0f}".replace(",", ".")),
-                "Limit Tahunan": filtered["limit_tahunan"].apply(lambda x: f"Rp {x:,.0f}".replace(",", ".")),
-                "Status": filtered["status"],
-                "Status Polis": filtered["polis_aktif"].apply(lambda v: "Aktif" if v == 1 else "Tidak Aktif"),
-            }
-        )
-    else:
-        display_df = pd.DataFrame(
-            columns=["No. Klaim", "Nasabah", "Jenis", "Nominal Diajukan", "Limit Tahunan", "Status", "Status Polis"]
-        )
+        if not filtered.empty:
+            display_df = pd.DataFrame(
+                {
+                    "No. Klaim": filtered["no_klaim"],
+                    "Nasabah": filtered["nasabah"],
+                    "Jenis": filtered["jenis"],
+                    "Nominal Diajukan": filtered["klaim_diajukan"].apply(lambda x: f"Rp {x:,.0f}".replace(",", ".")),
+                    "Limit Tahunan": filtered["limit_tahunan"].apply(lambda x: f"Rp {x:,.0f}".replace(",", ".")),
+                    "Status": filtered["status"],
+                    "Status Polis": filtered["polis_aktif"].apply(lambda v: "Aktif" if v == 1 else "Tidak Aktif"),
+                }
+            )
+        else:
+            display_df = pd.DataFrame(
+                columns=["No. Klaim", "Nasabah", "Jenis", "Nominal Diajukan", "Limit Tahunan", "Status", "Status Polis"]
+            )
 
-    if not raw_df.empty:
-        status_counts = raw_df["status"].value_counts().reset_index()
-        status_counts.columns = ["Status", "Jumlah"]
-        fig = px.pie(
-            status_counts,
-            values="Jumlah",
-            names="Status",
-            hole=0.55,
-            title="Distribusi Status Klaim Operasional",
-            color_discrete_sequence=["#003781", "#0055b8", "#007ab3", "#f59e0b", "#10b981"],
-        )
-        fig.update_layout(height=280, margin=dict(l=10, r=10, t=40, b=10), paper_bgcolor="white")
-    else:
-        fig = px.pie(title="Data Kosong")
+        if not raw_df.empty:
+            status_counts = raw_df["status"].value_counts().reset_index()
+            status_counts.columns = ["Status", "Jumlah"]
+            fig = px.pie(
+                status_counts,
+                values="Jumlah",
+                names="Status",
+                hole=0.55,
+                title="Distribusi Status Klaim Operasional",
+                color_discrete_sequence=["#003781", "#0055b8", "#007ab3", "#f59e0b", "#10b981"],
+            )
+            fig.update_layout(height=280, margin=dict(l=10, r=10, t=40, b=10), paper_bgcolor="white")
+        else:
+            fig = px.pie(title="Data Kosong")
 
-    return display_df, kpi_html, fig
+        return display_df, kpi_html, fig
+    except Exception as exc:
+        empty_df = pd.DataFrame(columns=["No. Klaim", "Nasabah", "Jenis", "Nominal Diajukan", "Limit Tahunan", "Status", "Status Polis"])
+        err_kpi = f"<div class='panel-card'>⚠️ Gagal memuat database klaim: {html.escape(str(exc))}</div>"
+        return empty_df, err_kpi, px.pie(title="Gagal Memuat Data")
 
 
 def update_claim_status_hitl(no_klaim: str, new_status: str, catatan: str) -> tuple[str, pd.DataFrame, str, Any]:
     """Memperbarui status klaim di SQLite melalui keputusan Human-in-the-Loop."""
-    clean_id = (no_klaim or "").strip().upper()
-    if not clean_id or not new_status:
+    try:
+        clean_id = (no_klaim or "").strip().upper()
+        if not clean_id or not new_status:
+            df, kpi, fig = load_claims_table("Semua")
+            return "⚠️ Pilih nomor klaim dan status tujuan terlebih dahulu.", df, kpi, fig
+
+        with _get_db_connection() as conn:
+            cur = conn.execute("UPDATE klaim SET status = ? WHERE no_klaim = ?", (new_status, clean_id))
+            conn.commit()
+            updated = cur.rowcount
+
         df, kpi, fig = load_claims_table("Semua")
-        return "⚠️ Pilih nomor klaim dan status tujuan terlebih dahulu.", df, kpi, fig
+        if updated == 0:
+            return f"⚠️ Klaim `{clean_id}` tidak ditemukan di SQLite.", df, kpi, fig
 
-    with _get_db_connection() as conn:
-        cur = conn.execute("UPDATE klaim SET status = ? WHERE no_klaim = ?", (new_status, clean_id))
-        conn.commit()
-        updated = cur.rowcount
-
-    df, kpi, fig = load_claims_table("Semua")
-    if updated == 0:
-        return f"⚠️ Klaim `{clean_id}` tidak ditemukan di SQLite.", df, kpi, fig
-
-    note_txt = f" (Catatan petugas: {catatan.strip()})" if catatan and catatan.strip() else ""
-    return f"✅ Keputusan HITL disimpan: `{clean_id}` → **{new_status}**{note_txt}", df, kpi, fig
+        note_txt = f" (Catatan petugas: {catatan.strip()})" if catatan and catatan.strip() else ""
+        return f"✅ Keputusan HITL disimpan: `{clean_id}` → **{new_status}**{note_txt}", df, kpi, fig
+    except Exception as exc:
+        df, kpi, fig = load_claims_table("Semua")
+        return f"⚠️ **Gagal memperbarui SQLite:** `{exc}`", df, kpi, fig
 
 
 def reset_claims_seed_hitl() -> tuple[str, pd.DataFrame, str, Any]:
     """Mengembalikan 4 data klaim awal ke kondisi seed standar untuk demo."""
-    with _get_db_connection() as conn:
-        conn.execute("DELETE FROM klaim")
-        conn.executemany(
-            """
-            INSERT INTO klaim (no_klaim, nasabah, jenis, status, polis_aktif, limit_tahunan, klaim_diajukan)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            INITIAL_KLAIM_SEED,
-        )
-        conn.commit()
-    df, kpi, fig = load_claims_table("Semua")
-    return "🔄 Database SQLite `data/klaim.db` berhasil dipulihkan ke 4 data seed standar.", df, kpi, fig
+    try:
+        with _get_db_connection() as conn:
+            conn.execute("DELETE FROM klaim")
+            conn.executemany(
+                """
+                INSERT INTO klaim (no_klaim, nasabah, jenis, status, polis_aktif, limit_tahunan, klaim_diajukan)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                INITIAL_KLAIM_SEED,
+            )
+            conn.commit()
+        df, kpi, fig = load_claims_table("Semua")
+        return "🔄 Database SQLite `data/klaim.db` berhasil dipulihkan ke 4 data seed standar.", df, kpi, fig
+    except Exception as exc:
+        df, kpi, fig = load_claims_table("Semua")
+        return f"⚠️ **Gagal mereset seed SQLite:** `{exc}`", df, kpi, fig
 
 
 def _load_sop_catalog_df() -> pd.DataFrame:
@@ -1007,6 +1293,7 @@ def build_app() -> gr.Blocks:
             "api_key_present": bool(os.environ.get("GEMINI_API_KEY")),
         },
         [],
+        exec_state="Idle",
     )
     initial_src_head, _, initial_src_prev = _render_sources_panel([], False)
 
@@ -1042,20 +1329,21 @@ def build_app() -> gr.Blocks:
                 status_banner = gr.HTML(
                     _render_status_banner(
                         "Sistem Siap",
-                        "Masukkan pertanyaan verifikasi klaim atau pilih skenario cepat di bawah.",
+                        "Masukkan pertanyaan verifikasi klaim atau pilih skenario bisnis di bawah.",
                         PRIMARY_MODEL,
                         0,
                     )
                 )
 
                 with gr.Row(equal_height=False):
-                    # Kolom Kiri: Area Dialog Multi-Turn + Streaming
+                    # Kolom Kiri: Area Dialog Multi-Turn + Streaming + Human-Agency Controls
                     with gr.Column(scale=7, min_width=420):
                         chatbot = gr.Chatbot(
                             value=[{"role": "assistant", "content": WELCOME_MESSAGE}],
                             label="Dialog Interaktif Allianz AI Copilot (Multi-Turn)",
-                            height=480,
+                            height=500,
                             resizable=True,
+                            layout="bubble",
                             sanitize_html=False,
                             allow_tags=True,
                             buttons=["copy", "copy_all"],
@@ -1063,7 +1351,7 @@ def build_app() -> gr.Blocks:
 
                         with gr.Row():
                             msg_input = gr.Textbox(
-                                placeholder="Ketik pertanyaan (contoh: Cek status CL-2026-0487 & estimasi 80%)...",
+                                placeholder="Ketik pertanyaan verifikasi klaim atau tekan Enter untuk mengirim...",
                                 label="Pesan Pengguna",
                                 show_label=False,
                                 scale=7,
@@ -1073,28 +1361,33 @@ def build_app() -> gr.Blocks:
                             stop_btn = gr.Button("⏹️ Hentikan", variant="stop", scale=1)
                             reset_btn = gr.Button("🔄 Sesi Baru", variant="secondary", scale=2)
 
-                        gr.Markdown("##### ⚡ Skenario Bisnis Cepat (Klik untuk Mengisi & Menguji)")
+                        gr.Markdown("##### ⚡ Skenario Bisnis Cepat (1-Klik Mengisi Prompt)")
                         with gr.Row():
-                            btn_s1 = gr.Button("1. Multi-Langkah (M1+M3+M4)", size="sm")
-                            btn_s2 = gr.Button("2. Lanjutan Multi-Turn (90%)", size="sm")
-                            btn_s3 = gr.Button("3. Uji Self-Correction (0487)", size="sm")
-                            btn_s4 = gr.Button("4. Audit Fraud + Jadwal CSP", size="sm")
-                            btn_s5 = gr.Button("5. Uji Safe Refusal (STNK)", size="sm")
+                            btn_s1 = gr.Button("📋 Cek Klaim & Estimasi 80%", size="sm")
+                            btn_s2 = gr.Button("📈 Ubah Tanggungan 90% (Lanjut)", size="sm")
+                            btn_s3 = gr.Button("🔍 Cek Klaim 0487 (Auto-Format)", size="sm")
+                            btn_s4 = gr.Button("🛡️ Audit Fraud & Jadwal Tim", size="sm")
+                            btn_s5 = gr.Button("🚫 Uji Batas Domain (STNK)", size="sm")
 
-                    # Kolom Kanan: Transparansi (MCP Status, Grounded Sources, Accordion ReAct, HITL)
+                        with gr.Accordion("💡 Contoh Pertanyaan Skenario Bisnis Lengkap (gr.Examples)", open=False):
+                            gr.Examples(
+                                examples=[
+                                    [QUICK_SCENARIOS["s1"]],
+                                    [QUICK_SCENARIOS["s2"]],
+                                    [QUICK_SCENARIOS["s3"]],
+                                    [QUICK_SCENARIOS["s4"]],
+                                    [QUICK_SCENARIOS["s5"]],
+                                ],
+                                inputs=[msg_input],
+                                label="Klik salah satu contoh untuk mengisi kotak pesan:",
+                            )
+
+                    # Kolom Kanan: Panel Transparansi (MCP Status, Grounded Sources, Accordion ReAct, HITL)
                     with gr.Column(scale=5, min_width=360):
                         mcp_status_html = gr.HTML(initial_mcp_html)
                         with gr.Row():
                             probe_btn = gr.Button("🔄 Cek Kesehatan MCP & Subsistem", size="sm", variant="secondary")
                             export_btn = gr.DownloadButton("📥 Ekspor Log Audit (.md)", size="sm", variant="secondary")
-
-                        with gr.Accordion("📊 Telemetri Eksekusi Alat (MCP & RAG)", open=False):
-                            mcp_calls_df = gr.Dataframe(
-                                value=initial_mcp_df,
-                                interactive=False,
-                                wrap=True,
-                                max_height=220,
-                            )
 
                         sources_header_html = gr.HTML(initial_src_head)
                         source_selector = gr.Dropdown(
@@ -1105,9 +1398,17 @@ def build_app() -> gr.Blocks:
                         )
                         source_preview_html = gr.HTML(initial_src_prev)
 
-                        with gr.Accordion("🧠 Accordion Jejak Pemikiran Agen (ReAct Thought Trace)", open=False):
+                        with gr.Accordion("🧠 Jejak Penalaran Agen (ReAct Thought → Action → Observation)", open=False):
                             trace_markdown = gr.Markdown(
                                 "*Belum ada jejak penalaran pada sesi ini. Ajukan pertanyaan untuk melihat siklus Thought → Action → Observation.*"
+                            )
+
+                        with gr.Accordion("📊 Telemetri Eksekusi Alat (MCP & RAG)", open=False):
+                            mcp_calls_df = gr.Dataframe(
+                                value=initial_mcp_df,
+                                interactive=False,
+                                wrap=True,
+                                max_height=220,
                             )
 
                         with gr.Accordion("⚙️ Kontrol Human-Agency & Konfigurasi Sesi", open=False):
@@ -1284,7 +1585,12 @@ def build_app() -> gr.Blocks:
             inputs=chat_inputs,
             outputs=chat_outputs,
         )
-        stop_btn.click(fn=None, inputs=None, outputs=None, cancels=[send_event, enter_event])
+        stop_btn.click(
+            fn=handle_stop_generation,
+            inputs=[chatbot, health_state, calls_state, session_state, model_dropdown],
+            outputs=[chatbot, status_banner, mcp_status_html, mcp_calls_df],
+            cancels=[send_event, enter_event],
+        )
 
         reset_btn.click(
             fn=reset_session,
@@ -1343,10 +1649,10 @@ demo = build_app()
 
 
 def main() -> None:
-    """Meluncurkan server web Gradio secara lokal."""
+    """Meluncurkan server web Gradio secara lokal dengan antrean non-blocking."""
     server_name = os.environ.get("GRADIO_SERVER_NAME", "127.0.0.1")
     server_port = int(os.environ.get("GRADIO_SERVER_PORT", "7860"))
-    demo.queue().launch(
+    demo.queue(default_concurrency_limit=8, max_size=32).launch(
         server_name=server_name,
         server_port=server_port,
         theme=APP_THEME,
