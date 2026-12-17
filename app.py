@@ -87,20 +87,79 @@ APP_CSS = """
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.4; transform: scale(0.82); }
 }
-:root, :root.dark, body, body.dark, .gradio-container, .dark .gradio-container {
-    color-scheme: light !important;
-    background: #f4f7fb !important;
-    color: #0f172a !important;
+:root {
+    --ui-bg: #f4f7fb;
+    --ui-card: #ffffff;
+    --ui-card-alt: #f8fafc;
+    --ui-border: #cbd5e1;
+    --ui-text: #0f172a;
+    --ui-text-body: #1e293b;
+    --ui-muted: #475569;
+    --ui-accent: #003781;
+    --ui-code-bg: #e8eef7;
+    --ui-code-text: #003781;
+    --ui-tab-bg: #e9eff7;
+    --ui-tab-text: #334155;
+    --ui-tab-hover-bg: #dbeafe;
+    --ui-tab-active-bg: #ffffff;
+    --ui-tab-active-text: #003781;
+    --ui-guide-bg: #eef4fc;
+    --ui-guide-border: #bfdbfe;
+    --ui-mcp-ok-bg: #ecfdf5;
+    --ui-mcp-ok-border: #10b981;
+    --ui-mcp-run-bg: #eff6ff;
+    --ui-mcp-run-border: #2563eb;
+    --ui-mcp-err-bg: #fffbeb;
+    --ui-mcp-err-border: #f59e0b;
+    --ui-chip-bg: #f1f5f9;
+    --ui-btn-bg: #ffffff;
+    --ui-btn-border: #bfdbfe;
+    --ui-btn-text: #003781;
+    --ui-btn-hover: #eff6ff;
+}
+:root.dark, body.dark, .dark {
+    --ui-bg: #0b1220;
+    --ui-card: #111827;
+    --ui-card-alt: #1e293b;
+    --ui-border: #334155;
+    --ui-text: #f1f5f9;
+    --ui-text-body: #e2e8f0;
+    --ui-muted: #94a3b8;
+    --ui-accent: #60a5fa;
+    --ui-code-bg: #1e293b;
+    --ui-code-text: #93c5fd;
+    --ui-tab-bg: #1e293b;
+    --ui-tab-text: #cbd5e1;
+    --ui-tab-hover-bg: #273549;
+    --ui-tab-active-bg: #111827;
+    --ui-tab-active-text: #60a5fa;
+    --ui-guide-bg: #172554;
+    --ui-guide-border: #1d4ed8;
+    --ui-mcp-ok-bg: #052e16;
+    --ui-mcp-ok-border: #10b981;
+    --ui-mcp-run-bg: #172554;
+    --ui-mcp-run-border: #3b82f6;
+    --ui-mcp-err-bg: #451a03;
+    --ui-mcp-err-border: #f59e0b;
+    --ui-chip-bg: #1e293b;
+    --ui-btn-bg: #1e293b;
+    --ui-btn-border: #3b82f6;
+    --ui-btn-text: #93c5fd;
+    --ui-btn-hover: #1e3a8a;
+}
+.gradio-container {
+    background: var(--ui-bg) !important;
+    color: var(--ui-text) !important;
 }
 .tab-nav, [role="tablist"] {
-    border-bottom: 1px solid #cbd5e1 !important;
+    border-bottom: 1px solid var(--ui-border) !important;
     gap: 6px !important;
     background: transparent !important;
 }
 .tab-nav button, [role="tab"] {
-    color: #334155 !important;
-    background: #e9eff7 !important;
-    border: 1px solid #cbd5e1 !important;
+    color: var(--ui-tab-text) !important;
+    background: var(--ui-tab-bg) !important;
+    border: 1px solid var(--ui-border) !important;
     border-bottom: none !important;
     border-radius: 9px 9px 0 0 !important;
     font-weight: 600 !important;
@@ -108,22 +167,22 @@ APP_CSS = """
     opacity: 1 !important;
 }
 .tab-nav button:hover, [role="tab"]:hover {
-    color: #003781 !important;
-    background: #dbeafe !important;
+    color: var(--ui-tab-active-text) !important;
+    background: var(--ui-tab-hover-bg) !important;
 }
 .tab-nav button.selected, [role="tab"][aria-selected="true"] {
-    color: #003781 !important;
-    background: #ffffff !important;
-    border-color: #93c5fd !important;
-    border-bottom: 3px solid #003781 !important;
+    color: var(--ui-tab-active-text) !important;
+    background: var(--ui-tab-active-bg) !important;
+    border-color: var(--ui-border) !important;
+    border-bottom: 3px solid var(--ui-accent) !important;
     font-weight: 800 !important;
 }
 .prose, .prose *, .md, .md * {
-    color: #0f172a;
+    color: var(--ui-text);
 }
-.prose code, .md code, .status-bar-card code, .panel-card code, .mcp-item code, .source-box code {
-    background: #e8eef7 !important;
-    color: #003781 !important;
+.prose code, .md code, .status-bar-card code, .panel-card code, .mcp-item code, .source-box code, .react-details code {
+    background: var(--ui-code-bg) !important;
+    color: var(--ui-code-text) !important;
     padding: 1px 6px !important;
     border-radius: 5px !important;
     font-weight: 600 !important;
@@ -133,7 +192,7 @@ APP_CSS = """
     color: #ffffff !important;
     padding: 16px 22px;
     border-radius: 14px;
-    box-shadow: 0 6px 20px rgba(0, 55, 129, 0.14);
+    box-shadow: 0 6px 20px rgba(0, 55, 129, 0.18);
     margin-bottom: 10px;
     display: flex;
     justify-content: space-between;
@@ -168,51 +227,59 @@ APP_CSS = """
     font-weight: 600;
 }
 .status-bar-card {
-    background: #ffffff;
-    border: 1px solid #cbd5e1;
-    border-left: 4px solid #003781;
+    background: var(--ui-card);
+    border: 1px solid var(--ui-border);
+    border-left: 4px solid var(--ui-accent);
     border-radius: 10px;
     padding: 9px 14px;
     font-size: 0.86rem;
-    color: #1e293b !important;
-    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    color: var(--ui-text-body) !important;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
     margin-bottom: 6px;
 }
 .status-bar-card strong, .status-bar-card div, .status-bar-card b {
-    color: #1e293b;
+    color: var(--ui-text-body);
+}
+.status-meta, .muted-subtext {
+    font-size: 0.78rem;
+    color: var(--ui-muted) !important;
+}
+.card-title-accent {
+    color: var(--ui-accent) !important;
+    font-size: 0.90rem;
 }
 .live-dot {
     display: inline-block;
     width: 8px;
     height: 8px;
     border-radius: 999px;
-    background: #2563eb;
+    background: #3b82f6;
     margin-right: 6px;
     animation: pulseDot 1.1s infinite ease-in-out;
     vertical-align: middle;
 }
 .panel-card {
-    background: #ffffff;
-    border: 1px solid #cbd5e1;
+    background: var(--ui-card);
+    border: 1px solid var(--ui-border);
     border-radius: 12px;
     padding: 13px 15px;
-    color: #0f172a !important;
-    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+    color: var(--ui-text) !important;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
 }
 .panel-card p, .panel-card strong, .panel-card div {
-    color: #1e293b;
+    color: var(--ui-text-body);
 }
 .guide-note {
-    background: #eef4fc;
-    border: 1px solid #bfdbfe;
+    background: var(--ui-guide-bg);
+    border: 1px solid var(--ui-guide-border);
     border-radius: 10px;
     padding: 10px 14px;
     font-size: 0.85rem;
-    color: #1e293b !important;
+    color: var(--ui-text-body) !important;
     margin-bottom: 8px;
 }
 .guide-note b, .guide-note strong {
-    color: #003781 !important;
+    color: var(--ui-accent) !important;
 }
 .quick-prompts-wrap {
     display: flex !important;
@@ -227,13 +294,12 @@ APP_CSS = """
     border-radius: 999px !important;
     font-size: 0.80rem !important;
     padding: 5px 12px !important;
-    background: #ffffff !important;
-    color: #003781 !important;
-    border: 1px solid #bfdbfe !important;
+    background: var(--ui-btn-bg) !important;
+    color: var(--ui-btn-text) !important;
+    border: 1px solid var(--ui-btn-border) !important;
 }
 .quick-prompts-wrap > button:hover {
-    background: #eff6ff !important;
-    border-color: #3b82f6 !important;
+    background: var(--ui-btn-hover) !important;
 }
 .mcp-grid {
     display: grid;
@@ -242,26 +308,31 @@ APP_CSS = """
     margin-top: 10px;
 }
 .mcp-item {
-    border: 1px solid #cbd5e1;
+    border: 1px solid var(--ui-border);
     border-radius: 9px;
     padding: 9px 11px;
-    background: #f8fafc;
+    background: var(--ui-card-alt);
     font-size: 0.79rem;
-    color: #1e293b !important;
+    color: var(--ui-text-body) !important;
     transition: border-color 0.2s ease, background-color 0.2s ease;
 }
+.mcp-meta {
+    color: var(--ui-muted) !important;
+    margin-top: 4px;
+    font-size: 0.74rem;
+}
 .mcp-item.active {
-    border-color: #2563eb;
-    background: #eff6ff;
-    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+    border-color: var(--ui-mcp-run-border);
+    background: var(--ui-mcp-run-bg);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.16);
 }
 .mcp-item.ok {
-    border-color: #10b981;
-    background: #ecfdf5;
+    border-color: var(--ui-mcp-ok-border);
+    background: var(--ui-mcp-ok-bg);
 }
 .mcp-item.err {
-    border-color: #f59e0b;
-    background: #fffbeb;
+    border-color: var(--ui-mcp-err-border);
+    background: var(--ui-mcp-err-bg);
 }
 .mcp-trail {
     display: flex;
@@ -269,15 +340,15 @@ APP_CSS = """
     gap: 6px;
     margin-top: 10px;
     padding-top: 8px;
-    border-top: 1px dashed #cbd5e1;
+    border-top: 1px dashed var(--ui-border);
 }
 .mcp-trail-chip {
-    background: #f1f5f9;
-    border: 1px solid #cbd5e1;
+    background: var(--ui-chip-bg);
+    border: 1px solid var(--ui-border);
     border-radius: 6px;
     padding: 3px 8px;
     font-size: 0.73rem;
-    color: #1e293b !important;
+    color: var(--ui-text-body) !important;
 }
 .pill {
     display: inline-block;
@@ -292,6 +363,11 @@ APP_CSS = """
 .pill-warn { background: #fef3c7; color: #92400e !important; }
 .pill-err { background: #fee2e2; color: #991b1b !important; }
 .pill-idle { background: #e2e8f0; color: #334155 !important; }
+.dark .pill-ok { background: #064e3b; color: #a7f3d0 !important; }
+.dark .pill-run { background: #1e3a8a; color: #bfdbfe !important; }
+.dark .pill-warn { background: #78350f; color: #fde68a !important; }
+.dark .pill-err { background: #7f1d1d; color: #fecaca !important; }
+.dark .pill-idle { background: #334155; color: #e2e8f0 !important; }
 .kpi-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -299,29 +375,38 @@ APP_CSS = """
     margin-bottom: 12px;
 }
 .kpi-box {
-    background: #ffffff;
-    border: 1px solid #cbd5e1;
-    border-top: 4px solid #003781;
+    background: var(--ui-card);
+    border: 1px solid var(--ui-border);
+    border-top: 4px solid var(--ui-accent);
     border-radius: 10px;
     padding: 12px 14px;
 }
-.kpi-label { font-size: 0.78rem; color: #475569 !important; font-weight: 600; }
-.kpi-val { font-size: 1.35rem; color: #003781 !important; font-weight: 800; margin-top: 4px; }
-.kpi-sub { font-size: 0.74rem; color: #059669 !important; margin-top: 2px; font-weight: 600; }
+.kpi-label { font-size: 0.78rem; color: var(--ui-muted) !important; font-weight: 600; }
+.kpi-val { font-size: 1.35rem; color: var(--ui-accent) !important; font-weight: 800; margin-top: 4px; }
+.kpi-sub { font-size: 0.74rem; color: #10b981 !important; margin-top: 2px; font-weight: 600; }
 .source-box {
-    background: #f8fafc;
-    border: 1px solid #cbd5e1;
-    border-left: 4px solid #0055b8;
+    background: var(--ui-card-alt);
+    border: 1px solid var(--ui-border);
+    border-left: 4px solid var(--ui-accent);
     border-radius: 10px;
     padding: 12px 14px;
     font-size: 0.85rem;
-    color: #0f172a !important;
+    color: var(--ui-text) !important;
     line-height: 1.55;
+}
+.source-excerpt-body {
+    white-space: pre-wrap;
+    font-size: 0.83rem;
+    color: var(--ui-text) !important;
+    background: var(--ui-card);
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid var(--ui-border);
 }
 .sim-bar-track {
     width: 100%;
     height: 6px;
-    background: #e2e8f0;
+    background: var(--ui-border);
     border-radius: 999px;
     overflow: hidden;
     margin: 6px 0 9px 0;
@@ -332,29 +417,29 @@ APP_CSS = """
     border-radius: 999px;
 }
 .react-details {
-    background: #f8fafc;
-    border: 1px solid #dbe4f0;
-    border-left: 3px solid #0055b8;
+    background: var(--ui-card-alt);
+    border: 1px solid var(--ui-border);
+    border-left: 3px solid var(--ui-accent);
     border-radius: 9px;
     padding: 7px 11px;
     margin-bottom: 8px;
-    color: #0f172a !important;
+    color: var(--ui-text) !important;
 }
 .react-details summary {
     cursor: pointer;
     font-weight: 700;
     font-size: 0.82rem;
-    color: #003781 !important;
+    color: var(--ui-accent) !important;
     user-select: none;
 }
 .react-step-card {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
+    background: var(--ui-card);
+    border: 1px solid var(--ui-border);
     border-radius: 8px;
     padding: 8px 10px;
     margin-top: 8px;
     font-size: 0.79rem;
-    color: #1e293b !important;
+    color: var(--ui-text-body) !important;
 }
 .react-step-head {
     display: flex;
@@ -363,21 +448,21 @@ APP_CSS = """
     gap: 6px;
     margin-bottom: 4px;
     font-weight: 700;
-    color: #0f172a !important;
+    color: var(--ui-text) !important;
 }
 .react-step-obs {
-    background: #f1f5f9;
+    background: var(--ui-chip-bg);
     border-radius: 6px;
     padding: 6px 8px;
     margin-top: 4px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.74rem;
     white-space: pre-wrap;
-    color: #334155 !important;
+    color: var(--ui-text-body) !important;
 }
 .answer-divider {
     border: 0;
-    border-top: 1px solid #e2e8f0;
+    border-top: 1px solid var(--ui-border);
     margin: 9px 0;
 }
 @media (max-width: 1024px) {
@@ -393,78 +478,73 @@ APP_THEME = gr.themes.Soft(
     font=[gr.themes.GoogleFont("Plus Jakarta Sans"), "Segoe UI", "sans-serif"],
 ).set(
     body_background_fill="#f4f7fb",
-    body_background_fill_dark="#f4f7fb",
+    body_background_fill_dark="#0b1220",
     body_text_color="#0f172a",
-    body_text_color_dark="#0f172a",
+    body_text_color_dark="#f1f5f9",
     body_text_color_subdued="#475569",
-    body_text_color_subdued_dark="#475569",
+    body_text_color_subdued_dark="#94a3b8",
     background_fill_primary="#ffffff",
-    background_fill_primary_dark="#ffffff",
+    background_fill_primary_dark="#111827",
     background_fill_secondary="#f8fafc",
-    background_fill_secondary_dark="#f8fafc",
+    background_fill_secondary_dark="#1e293b",
     border_color_primary="#cbd5e1",
-    border_color_primary_dark="#cbd5e1",
+    border_color_primary_dark="#334155",
     block_background_fill="#ffffff",
-    block_background_fill_dark="#ffffff",
+    block_background_fill_dark="#111827",
     block_border_color="#cbd5e1",
-    block_border_color_dark="#cbd5e1",
+    block_border_color_dark="#334155",
     block_label_background_fill="#eff6ff",
-    block_label_background_fill_dark="#eff6ff",
+    block_label_background_fill_dark="#1e3a8a",
     block_label_text_color="#003781",
-    block_label_text_color_dark="#003781",
+    block_label_text_color_dark="#dbeafe",
     block_title_text_color="#003781",
-    block_title_text_color_dark="#003781",
+    block_title_text_color_dark="#93c5fd",
     input_background_fill="#ffffff",
-    input_background_fill_dark="#ffffff",
+    input_background_fill_dark="#0f172a",
     input_border_color="#cbd5e1",
-    input_border_color_dark="#cbd5e1",
+    input_border_color_dark="#334155",
     input_placeholder_color="#64748b",
-    input_placeholder_color_dark="#64748b",
+    input_placeholder_color_dark="#94a3b8",
     panel_background_fill="#f8fafc",
-    panel_background_fill_dark="#f8fafc",
+    panel_background_fill_dark="#111827",
     panel_border_color="#cbd5e1",
-    panel_border_color_dark="#cbd5e1",
+    panel_border_color_dark="#334155",
     code_background_fill="#e8eef7",
-    code_background_fill_dark="#e8eef7",
+    code_background_fill_dark="#1e293b",
     table_even_background_fill="#ffffff",
-    table_even_background_fill_dark="#ffffff",
+    table_even_background_fill_dark="#111827",
     table_odd_background_fill="#f8fafc",
-    table_odd_background_fill_dark="#f8fafc",
+    table_odd_background_fill_dark="#1e293b",
     table_text_color="#0f172a",
-    table_text_color_dark="#0f172a",
+    table_text_color_dark="#f1f5f9",
     accordion_text_color="#0f172a",
-    accordion_text_color_dark="#0f172a",
+    accordion_text_color_dark="#f1f5f9",
     checkbox_label_background_fill="#ffffff",
-    checkbox_label_background_fill_dark="#ffffff",
+    checkbox_label_background_fill_dark="#1e293b",
     checkbox_label_text_color="#0f172a",
-    checkbox_label_text_color_dark="#0f172a",
+    checkbox_label_text_color_dark="#f1f5f9",
     button_primary_background_fill="#003781",
-    button_primary_background_fill_dark="#003781",
+    button_primary_background_fill_dark="#1d4ed8",
     button_primary_background_fill_hover="#0055b8",
-    button_primary_background_fill_hover_dark="#0055b8",
+    button_primary_background_fill_hover_dark="#2563eb",
     button_primary_text_color="#ffffff",
     button_primary_text_color_dark="#ffffff",
     button_secondary_background_fill="#ffffff",
-    button_secondary_background_fill_dark="#ffffff",
+    button_secondary_background_fill_dark="#1e293b",
     button_secondary_border_color="#cbd5e1",
-    button_secondary_border_color_dark="#cbd5e1",
+    button_secondary_border_color_dark="#475569",
     button_secondary_text_color="#1e293b",
-    button_secondary_text_color_dark="#1e293b",
+    button_secondary_text_color_dark="#f1f5f9",
     button_secondary_background_fill_hover="#eff6ff",
-    button_secondary_background_fill_hover_dark="#eff6ff",
+    button_secondary_background_fill_hover_dark="#334155",
     button_secondary_text_color_hover="#003781",
-    button_secondary_text_color_hover_dark="#003781",
+    button_secondary_text_color_hover_dark="#93c5fd",
 )
 
-APP_LIGHT_JS = """
+TOGGLE_THEME_JS = """
 () => {
-    const clearDark = () => {
-        document.documentElement.classList.remove('dark');
-        document.body.classList.remove('dark');
-    };
-    clearDark();
-    new MutationObserver(clearDark).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    new MutationObserver(clearDark).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    const isDark = document.documentElement.classList.toggle('dark');
+    document.body.classList.toggle('dark', isDark);
 }
 """
 
@@ -511,7 +591,7 @@ def _render_status_banner(
         f"<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;'>"
         f"<div>{dot_html}<span class='pill {badge_cls}'>{html.escape(stage_label)}</span> "
         f"<strong style='margin-left:6px;'>{html.escape(detail)}</strong></div>"
-        f"<div style='font-size:0.78rem;color:#475569;'>"
+        f"<div class='status-meta'>"
         f"{mcp_dot}{calls_info} · Percakapan: <b>{turn_count}</b> · <code>{html.escape(model_used)}</code>"
         f"</div></div></div>"
     )
@@ -667,7 +747,7 @@ def _render_mcp_status_html(
             f"<div class='mcp-item {cls}'>"
             f"<div style='display:flex;justify-content:space-between;align-items:center;gap:4px;'>"
             f"<code>{html.escape(tool_name)}</code>{badge}</div>"
-            f"<div style='color:#475569;margin-top:4px;font-size:0.74rem;'>{meta}</div>"
+            f"<div class='mcp-meta'>{meta}</div>"
             f"</div>"
         )
 
@@ -689,7 +769,7 @@ def _render_mcp_status_html(
         f"<div class='mcp-item {rag_cls}'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
         f"<code>cari_sop_internal</code>{rag_badge}</div>"
-        f"<div style='color:#475569;margin-top:4px;font-size:0.74rem;'>{rag_meta}</div>"
+        f"<div class='mcp-meta'>{rag_meta}</div>"
         f"</div>"
     )
 
@@ -700,7 +780,7 @@ def _render_mcp_status_html(
         f"<div class='mcp-item {db_cls}'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
         f"<code>SQLite & Gemini</code>{api_badge}</div>"
-        f"<div style='color:#475569;margin-top:4px;font-size:0.74rem;'>"
+        f"<div class='mcp-meta'>"
         f"DB: {sqlite_count} klaim {db_badge} · MCP: {latency} ms</div>"
         f"</div>"
     )
@@ -717,7 +797,7 @@ def _render_mcp_status_html(
                 f"({c.get('latency_ms', 0.0)} ms) {mark}"
                 f"</span>"
             )
-        trail_html = f"<div class='mcp-trail'><span style='font-size:0.73rem;color:#475569;font-weight:600;align-self:center;'>Riwayat Respons:</span>{''.join(chips)}</div>"
+        trail_html = f"<div class='mcp-trail'><span class='muted-subtext' style='font-size:0.73rem;font-weight:600;align-self:center;'>Riwayat Respons:</span>{''.join(chips)}</div>"
 
     server_badge_cls = "pill-ok" if mcp_ok else "pill-err"
     server_badge_txt = "ONLINE (STDIO)" if mcp_ok else "OFFLINE / ERROR"
@@ -725,7 +805,7 @@ def _render_mcp_status_html(
     summary_html = (
         f"<div class='panel-card'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;'>"
-        f"<strong style='color:#003781;font-size:0.90rem;'>🔌 Status FastMCP Server &amp; Alat</strong>"
+        f"<strong class='card-title-accent'>🔌 Status FastMCP Server &amp; Alat</strong>"
         f"<div style='display:flex;gap:6px;align-items:center;flex-wrap:wrap;'>"
         f"<span class='pill {exec_pill_cls}'>{html.escape(exec_label)}</span>"
         f"<span class='pill {server_badge_cls}'>{server_badge_txt}</span>"
@@ -767,7 +847,7 @@ def _render_sources_panel(
         header_html = (
             "<div class='panel-card' style='border-left:4px solid #f59e0b;'>"
             "<span class='pill pill-warn'>🛡️ SAFE REFUSAL AKTIF (OOD)</span>"
-            "<p style='margin:7px 0 0 0;font-size:0.83rem;color:#334155;'>"
+            "<p class='muted-subtext' style='margin:7px 0 0 0;font-size:0.83rem;'>"
             "Pertanyaan ini berada di luar cakupan dokumen SOP asuransi Allianz, sehingga AI menolak menjawab tanpa mengarang fakta.</p></div>"
         )
         return header_html, gr.update(choices=[], value=None), "*Tidak ada dokumen SOP yang sesuai dengan topik pertanyaan.*"
@@ -776,7 +856,7 @@ def _render_sources_panel(
         header_html = (
             "<div class='panel-card'>"
             "<span class='pill pill-idle'>MENUNGGU PERTANYAAN SOP</span>"
-            "<p style='margin:7px 0 0 0;font-size:0.83rem;color:#475569;'>"
+            "<p class='muted-subtext' style='margin:7px 0 0 0;font-size:0.83rem;'>"
             "Saat AI merujuk aturan polis atau SOP Allianz, kutipan dokumen asli akan tampil di sini untuk Anda periksa.</p></div>"
         )
         return header_html, gr.update(choices=[], value=None), "*Belum ada kutipan SOP yang dipakai pada giliran percakapan ini.*"
@@ -795,10 +875,10 @@ def _render_sources_panel(
     header_html = (
         f"<div class='panel-card' style='border-left:4px solid #10b981;'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
-        f"<strong style='color:#003781;font-size:0.89rem;'>📚 Kutipan SOP Terhubung ({len(sources)} Sumber)</strong>"
+        f"<strong class='card-title-accent'>📚 Kutipan SOP Terhubung ({len(sources)} Sumber)</strong>"
         f"<span class='pill pill-ok'>GROUNDED SOP</span>"
         f"</div>"
-        f"<p style='margin:5px 0 0 0;font-size:0.79rem;color:#475569;'>"
+        f"<p class='muted-subtext' style='margin:5px 0 0 0;font-size:0.79rem;'>"
         f"Pilih salah satu rujukan di bawah untuk memeriksa teks SOP asli dan tingkat kemiripannya.</p></div>"
     )
 
@@ -809,12 +889,11 @@ def _render_sources_panel(
         f"<span class='pill pill-ok'>Skor Kemiripan: {chosen['similarity']:.4f} ({sim_pct}%)</span>"
         f"</div>"
         f"<div class='sim-bar-track'><div class='sim-bar-fill' style='width:{sim_pct}%;'></div></div>"
-        f"<div style='font-size:0.79rem;color:#475569;margin-bottom:8px;'>"
+        f"<div class='muted-subtext' style='font-size:0.79rem;margin-bottom:8px;'>"
         f"<strong>Bagian:</strong> {html.escape(chosen['section'])} · "
         f"<strong>ID Chunk:</strong> <code>{html.escape(chosen['chunk_id'])}</code>"
         f"</div>"
-        f"<div style='white-space:pre-wrap;font-size:0.83rem;color:#0f172a;background:#ffffff;padding:10px;border-radius:8px;border:1px solid #e2e8f0;'>"
-        f"{html.escape(chosen['text'])}</div>"
+        f"<div class='source-excerpt-body'>{html.escape(chosen['text'])}</div>"
         f"</div>"
     )
 
@@ -1389,7 +1468,13 @@ def load_claims_table(status_filter: str = "Semua") -> tuple[pd.DataFrame, str, 
                 title="Distribusi Status Klaim Operasional",
                 color_discrete_sequence=["#003781", "#0055b8", "#007ab3", "#f59e0b", "#10b981"],
             )
-            fig.update_layout(height=280, margin=dict(l=10, r=10, t=40, b=10), paper_bgcolor="white")
+            fig.update_layout(
+                height=280,
+                margin=dict(l=10, r=10, t=40, b=10),
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+                font=dict(color="#64748b"),
+            )
         else:
             fig = px.pie(title="Data Kosong")
 
@@ -1641,6 +1726,7 @@ def build_app() -> gr.Blocks:
                                     label="GEMINI_API_KEY Sesi (Opsional)",
                                     placeholder="Kosongkan jika sudah diatur di terminal / environment",
                                 )
+                                theme_toggle_btn = gr.Button("🌓 Ganti Mode Gelap / Terang", size="sm", variant="secondary")
 
             # ===============================================================
             # TAB 2: MILESTONE 1 — OPTIMASI RUTE UCS
@@ -1812,6 +1898,8 @@ def build_app() -> gr.Blocks:
             outputs=[health_state, mcp_status_html, status_banner],
         )
 
+        theme_toggle_btn.click(fn=None, inputs=None, outputs=None, js=TOGGLE_THEME_JS)
+
         export_btn.click(
             fn=export_audit_transcript,
             inputs=[session_state, sources_state, calls_state],
@@ -1852,8 +1940,6 @@ def main() -> None:
         server_port=server_port,
         theme=APP_THEME,
         css=APP_CSS,
-        js=APP_LIGHT_JS,
-        head='<meta name="color-scheme" content="light">',
         show_error=True,
     )
 
