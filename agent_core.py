@@ -378,6 +378,76 @@ async def _iter_gemini_stream_async(
         stop_event.set()
 
 
+class _MCPSessionRunner:
+    """Mengelola koneksi FastMCP stdio di task terpisah agar TaskGroup AnyIO tidak membungkus yield."""
+
+    def __init__(self, server_params: StdioServerParameters) -> None:
+        self._server_params = server_params
+        self._req_queue: Optional[asyncio.Queue[Optional[tuple[str, dict[str, Any], asyncio.Future[str]]]]] = None
+        self._worker_task: Optional[asyncio.Task[None]] = None
+        self._ready_future: Optional[asyncio.Future[None]] = None
+
+    async def call_tool(self, tool_name: str, arguments: dict[str, Any]) -> str:
+        """Menjalankan pemanggilan alat MCP secara aman melalui antrean task terisolasi."""
+        if self._worker_task is None:
+            loop = asyncio.get_running_loop()
+            self._req_queue = asyncio.Queue()
+            self._ready_future = loop.create_future()
+            self._worker_task = asyncio.create_task(self._run())
+            await self._ready_future
+
+        assert self._req_queue is not None
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[str] = loop.create_future()
+        await self._req_queue.put((tool_name, arguments, fut))
+        return await fut
+
+    async def _run(self) -> None:
+        assert self._req_queue is not None and self._ready_future is not None
+        try:
+            async with stdio_client(self._server_params) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    if not self._ready_future.done():
+                        self._ready_future.set_result(None)
+                    while True:
+                        item = await self._req_queue.get()
+                        if item is None:
+                            break
+                        tool_name, arguments, fut = item
+                        try:
+                            mcp_result = await session.call_tool(tool_name, arguments=arguments)
+                            obs = mcp_result.content[0].text if mcp_result.content else "{}"
+                            if not fut.done():
+                                fut.set_result(obs)
+                        except Exception as exc:
+                            if not fut.done():
+                                fut.set_exception(exc)
+        except BaseException as exc:
+            if not self._ready_future.done():
+                self._ready_future.set_exception(exc)
+            while not self._req_queue.empty():
+                item = self._req_queue.get_nowait()
+                if item is not None and not item[2].done():
+                    item[2].set_exception(RuntimeError(f"Sesi MCP terhenti: {exc}"))
+
+    async def close(self) -> None:
+        """Menutup sesi MCP dan worker task dengan aman tanpa membocorkan error teardown AnyIO."""
+        if self._worker_task is None:
+            return
+        if self._req_queue is not None:
+            await self._req_queue.put(None)
+        try:
+            await asyncio.wait_for(self._worker_task, timeout=5.0)
+        except BaseException:
+            self._worker_task.cancel()
+            try:
+                await self._worker_task
+            except BaseException:
+                pass
+        self._worker_task = None
+
+
 async def stream_react_agent(
     user_query: str,
     chat_history: Optional[list[dict[str, Any]]] = None,
@@ -436,11 +506,9 @@ async def stream_react_agent(
 
     yield _snapshot("init", status_text="Menghubungkan ke FastMCP Server & ChromaDB...", partial_answer="")
 
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-
-            for step in range(1, max_iterations + 1):
+    mcp_runner = _MCPSessionRunner(server_params)
+    try:
+        for step in range(1, max_iterations + 1):
                 step_buffer = ""
                 start_idx = candidate_models.index(active_model) if active_model in candidate_models else 0
                 stream_succeeded = False
@@ -555,8 +623,7 @@ async def stream_react_agent(
                             for ch in rag_res.get("chunks", []):
                                 collected_sources[ch["chunk_id"]] = ch
                         else:
-                            mcp_result = await session.call_tool(tool_name, arguments=args)
-                            obs = mcp_result.content[0].text if mcp_result.content else "{}"
+                            obs = await mcp_runner.call_tool(tool_name, arguments=args)
                     except Exception as exc:
                         obs = f"Error eksekusi alat: {exc}. Periksa kembali nama alat dan format JSON."
                     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
@@ -640,13 +707,15 @@ async def stream_react_agent(
                 )
                 history += f"\n{output_text}\nObservation: {obs}\n"
 
-    fallback_ans = "Maaf, batas maksimum iterasi penalaran tercapai sebelum jawaban final ditemukan."
-    yield _snapshot(
-        "done",
-        iteration=max_iterations,
-        status_text="Batas iterasi maksimum tercapai.",
-        partial_answer=fallback_ans,
-    )
+        fallback_ans = "Maaf, batas maksimum iterasi penalaran tercapai sebelum jawaban final ditemukan."
+        yield _snapshot(
+            "done",
+            iteration=max_iterations,
+            status_text="Batas iterasi maksimum tercapai.",
+            partial_answer=fallback_ans,
+        )
+    finally:
+        await mcp_runner.close()
 
 
 async def run_react_agent(

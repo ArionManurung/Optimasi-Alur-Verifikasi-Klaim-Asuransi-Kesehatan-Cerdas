@@ -1,9 +1,10 @@
 """
 Aplikasi Web Interaktif Berbasis Gradio (Milestone 5) — Allianz Claim AI Copilot.
 Mengemas seluruh pipeline sistem agen cerdas (Milestone 1 s.d. Milestone 4) ke dalam
-antarmuka gr.Blocks & gr.Chatbot dengan streaming token, grounded sources interaktif,
-accordion jejak penalaran (<details> & gr.Accordion), indikator status alat MCP,
-manajemen sesi multi-turn, serta kontrol Human-in-the-Loop.
+antarmuka gr.Blocks & gr.Chatbot yang bersih, intuitif bagi pengguna bisnis,
+dengan streaming token, grounded sources interaktif, accordion jejak penalaran
+(<details> & gr.Accordion), indikator status alat MCP, manajemen sesi multi-turn,
+serta kontrol Human-in-the-Loop.
 """
 
 from __future__ import annotations
@@ -51,10 +52,10 @@ GRAPH_IMAGE_PATH = PROJECT_ROOT / "graph_alianz.png"
 CORPUS_DIR = PROJECT_ROOT / "data" / "corpus"
 
 ALL_MCP_TOOLS = [
-    ("cek_status_klaim", "SQLite Operasional (M4)"),
-    ("hitung_estimasi_manfaat", "Kalkulator Manfaat Polis (M4)"),
-    ("hitung_rute_ucs", "Uniform Cost Search (M1)"),
-    ("alokasi_jadwal_verifikator", "CSP AC-3+MRV / GA (M2)"),
+    ("cek_status_klaim", "Cek Status Klaim (Database)"),
+    ("hitung_estimasi_manfaat", "Hitung Estimasi Pencairan"),
+    ("hitung_rute_ucs", "Cari Rute Verifikasi Tercepat"),
+    ("alokasi_jadwal_verifikator", "Susun Jadwal Tim Evaluator"),
 ]
 
 QUICK_SCENARIOS = {
@@ -75,13 +76,10 @@ QUICK_SCENARIOS = {
 }
 
 WELCOME_MESSAGE = (
-    "Halo! Saya **Allianz Claim AI Copilot** 🛡️.\n\n"
-    "Saya mengintegrasikan **Rute Verifikasi UCS (M1)**, **Penjadwalan Evaluator CSP/GA (M2)**, "
-    "**Basis Pengetahuan 205 Chunk SOP (M3)**, dan **Agen ReAct + FastMCP SQLite (M4)**.\n\n"
-    "Anda dapat mencoba alur percakapan bisnis nyata melalui tombol skenario cepat atau contoh di bawah:\n"
-    "- *Cek status klaim `CL-2026-0487`, hitung estimasi pencairan 80%, dan rute verifikasi tercepat*\n"
-    "- *Lanjutkan tanya:* *\"Bagaimana jika tanggungannya 90%?\"* *(konteks multi-turn tetap tersambung)*\n"
-    "- *Uji perbaikan format otomatis (`0487`) atau penolakan aman di luar domain SOP*"
+    "Halo! Saya **Allianz Claim AI Copilot**.\n\n"
+    "Silakan tanyakan apa saja terkait **status klaim nasabah**, **estimasi pencairan manfaat**, "
+    "**alur verifikasi tercepat**, **penjadwalan tim evaluator**, atau **aturan SOP klaim**.\n\n"
+    "💡 *Tips cepat: klik salah satu contoh pertanyaan di bawah kotak pesan untuk langsung mencoba.*"
 )
 
 APP_CSS = """
@@ -89,50 +87,99 @@ APP_CSS = """
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.4; transform: scale(0.82); }
 }
+:root, :root.dark, body, body.dark, .gradio-container, .dark .gradio-container {
+    color-scheme: light !important;
+    background: #f4f7fb !important;
+    color: #0f172a !important;
+}
+.tab-nav, [role="tablist"] {
+    border-bottom: 1px solid #cbd5e1 !important;
+    gap: 6px !important;
+    background: transparent !important;
+}
+.tab-nav button, [role="tab"] {
+    color: #334155 !important;
+    background: #e9eff7 !important;
+    border: 1px solid #cbd5e1 !important;
+    border-bottom: none !important;
+    border-radius: 9px 9px 0 0 !important;
+    font-weight: 600 !important;
+    padding: 8px 14px !important;
+    opacity: 1 !important;
+}
+.tab-nav button:hover, [role="tab"]:hover {
+    color: #003781 !important;
+    background: #dbeafe !important;
+}
+.tab-nav button.selected, [role="tab"][aria-selected="true"] {
+    color: #003781 !important;
+    background: #ffffff !important;
+    border-color: #93c5fd !important;
+    border-bottom: 3px solid #003781 !important;
+    font-weight: 800 !important;
+}
+.prose, .prose *, .md, .md * {
+    color: #0f172a;
+}
+.prose code, .md code, .status-bar-card code, .panel-card code, .mcp-item code, .source-box code {
+    background: #e8eef7 !important;
+    color: #003781 !important;
+    padding: 1px 6px !important;
+    border-radius: 5px !important;
+    font-weight: 600 !important;
+}
 .allianz-hero {
-    background: linear-gradient(135deg, #002152 0%, #003781 55%, #0066b2 100%);
-    color: #ffffff;
-    padding: 18px 24px;
+    background: linear-gradient(135deg, #00285e 0%, #003781 60%, #005eb8 100%);
+    color: #ffffff !important;
+    padding: 16px 22px;
     border-radius: 14px;
-    box-shadow: 0 8px 24px rgba(0, 55, 129, 0.16);
+    box-shadow: 0 6px 20px rgba(0, 55, 129, 0.14);
     margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
 }
 .allianz-hero h1 {
     margin: 0;
-    font-size: 1.48rem;
+    font-size: 1.38rem;
     font-weight: 800;
     color: #ffffff !important;
     letter-spacing: -0.01em;
 }
 .allianz-hero p {
-    margin: 5px 0 0 0;
+    margin: 4px 0 0 0;
     color: #dbeafe !important;
-    font-size: 0.90rem;
+    font-size: 0.88rem;
 }
 .hero-badges {
     display: flex;
     flex-wrap: wrap;
-    gap: 7px;
-    margin-top: 10px;
+    gap: 6px;
 }
 .hero-badge {
-    background: rgba(255, 255, 255, 0.14);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    color: #ffffff;
-    padding: 3px 10px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.30);
+    color: #ffffff !important;
+    padding: 4px 11px;
     border-radius: 999px;
-    font-size: 0.74rem;
+    font-size: 0.75rem;
     font-weight: 600;
 }
 .status-bar-card {
     background: #ffffff;
-    border: 1px solid #dbe4f0;
-    border-left: 5px solid #003781;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #003781;
     border-radius: 10px;
-    padding: 10px 14px;
-    font-size: 0.87rem;
+    padding: 9px 14px;
+    font-size: 0.86rem;
+    color: #1e293b !important;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    margin-bottom: 6px;
+}
+.status-bar-card strong, .status-bar-card div, .status-bar-card b {
     color: #1e293b;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
 }
 .live-dot {
     display: inline-block;
@@ -146,23 +193,61 @@ APP_CSS = """
 }
 .panel-card {
     background: #ffffff;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #cbd5e1;
     border-radius: 12px;
     padding: 13px 15px;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    color: #0f172a !important;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+}
+.panel-card p, .panel-card strong, .panel-card div {
+    color: #1e293b;
+}
+.guide-note {
+    background: #eef4fc;
+    border: 1px solid #bfdbfe;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 0.85rem;
+    color: #1e293b !important;
+    margin-bottom: 8px;
+}
+.guide-note b, .guide-note strong {
+    color: #003781 !important;
+}
+.quick-prompts-wrap {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    margin-top: 2px;
+}
+.quick-prompts-wrap > button {
+    flex: 0 1 auto !important;
+    width: auto !important;
+    min-width: fit-content !important;
+    border-radius: 999px !important;
+    font-size: 0.80rem !important;
+    padding: 5px 12px !important;
+    background: #ffffff !important;
+    color: #003781 !important;
+    border: 1px solid #bfdbfe !important;
+}
+.quick-prompts-wrap > button:hover {
+    background: #eff6ff !important;
+    border-color: #3b82f6 !important;
 }
 .mcp-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    margin-top: 9px;
+    margin-top: 10px;
 }
 .mcp-item {
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
-    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    padding: 9px 11px;
     background: #f8fafc;
     font-size: 0.79rem;
+    color: #1e293b !important;
     transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 .mcp-item.active {
@@ -191,22 +276,22 @@ APP_CSS = """
     border: 1px solid #cbd5e1;
     border-radius: 6px;
     padding: 3px 8px;
-    font-size: 0.72rem;
-    color: #1e293b;
+    font-size: 0.73rem;
+    color: #1e293b !important;
 }
 .pill {
     display: inline-block;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 999px;
-    font-size: 0.71rem;
+    font-size: 0.72rem;
     font-weight: 700;
     letter-spacing: 0.01em;
 }
-.pill-ok { background: #d1fae5; color: #065f46; }
-.pill-run { background: #dbeafe; color: #1e40af; }
-.pill-warn { background: #fef3c7; color: #92400e; }
-.pill-err { background: #fee2e2; color: #991b1b; }
-.pill-idle { background: #e2e8f0; color: #334155; }
+.pill-ok { background: #d1fae5; color: #065f46 !important; }
+.pill-run { background: #dbeafe; color: #1e40af !important; }
+.pill-warn { background: #fef3c7; color: #92400e !important; }
+.pill-err { background: #fee2e2; color: #991b1b !important; }
+.pill-idle { background: #e2e8f0; color: #334155 !important; }
 .kpi-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -215,14 +300,14 @@ APP_CSS = """
 }
 .kpi-box {
     background: #ffffff;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #cbd5e1;
     border-top: 4px solid #003781;
     border-radius: 10px;
     padding: 12px 14px;
 }
-.kpi-label { font-size: 0.78rem; color: #64748b; font-weight: 600; }
-.kpi-val { font-size: 1.35rem; color: #003781; font-weight: 800; margin-top: 4px; }
-.kpi-sub { font-size: 0.74rem; color: #059669; margin-top: 2px; font-weight: 600; }
+.kpi-label { font-size: 0.78rem; color: #475569 !important; font-weight: 600; }
+.kpi-val { font-size: 1.35rem; color: #003781 !important; font-weight: 800; margin-top: 4px; }
+.kpi-sub { font-size: 0.74rem; color: #059669 !important; margin-top: 2px; font-weight: 600; }
 .source-box {
     background: #f8fafc;
     border: 1px solid #cbd5e1;
@@ -230,7 +315,7 @@ APP_CSS = """
     border-radius: 10px;
     padding: 12px 14px;
     font-size: 0.85rem;
-    color: #0f172a;
+    color: #0f172a !important;
     line-height: 1.55;
 }
 .sim-bar-track {
@@ -248,17 +333,18 @@ APP_CSS = """
 }
 .react-details {
     background: #f8fafc;
-    border: 1px solid #cbd5e1;
-    border-left: 4px solid #0055b8;
-    border-radius: 10px;
-    padding: 8px 12px;
-    margin-bottom: 10px;
+    border: 1px solid #dbe4f0;
+    border-left: 3px solid #0055b8;
+    border-radius: 9px;
+    padding: 7px 11px;
+    margin-bottom: 8px;
+    color: #0f172a !important;
 }
 .react-details summary {
     cursor: pointer;
     font-weight: 700;
-    font-size: 0.84rem;
-    color: #003781;
+    font-size: 0.82rem;
+    color: #003781 !important;
     user-select: none;
 }
 .react-step-card {
@@ -267,8 +353,8 @@ APP_CSS = """
     border-radius: 8px;
     padding: 8px 10px;
     margin-top: 8px;
-    font-size: 0.80rem;
-    color: #1e293b;
+    font-size: 0.79rem;
+    color: #1e293b !important;
 }
 .react-step-head {
     display: flex;
@@ -277,7 +363,7 @@ APP_CSS = """
     gap: 6px;
     margin-bottom: 4px;
     font-weight: 700;
-    color: #0f172a;
+    color: #0f172a !important;
 }
 .react-step-obs {
     background: #f1f5f9;
@@ -285,14 +371,14 @@ APP_CSS = """
     padding: 6px 8px;
     margin-top: 4px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     white-space: pre-wrap;
-    color: #334155;
+    color: #334155 !important;
 }
 .answer-divider {
     border: 0;
     border-top: 1px solid #e2e8f0;
-    margin: 10px 0;
+    margin: 9px 0;
 }
 @media (max-width: 1024px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -305,7 +391,82 @@ APP_THEME = gr.themes.Soft(
     secondary_hue="slate",
     neutral_hue="slate",
     font=[gr.themes.GoogleFont("Plus Jakarta Sans"), "Segoe UI", "sans-serif"],
+).set(
+    body_background_fill="#f4f7fb",
+    body_background_fill_dark="#f4f7fb",
+    body_text_color="#0f172a",
+    body_text_color_dark="#0f172a",
+    body_text_color_subdued="#475569",
+    body_text_color_subdued_dark="#475569",
+    background_fill_primary="#ffffff",
+    background_fill_primary_dark="#ffffff",
+    background_fill_secondary="#f8fafc",
+    background_fill_secondary_dark="#f8fafc",
+    border_color_primary="#cbd5e1",
+    border_color_primary_dark="#cbd5e1",
+    block_background_fill="#ffffff",
+    block_background_fill_dark="#ffffff",
+    block_border_color="#cbd5e1",
+    block_border_color_dark="#cbd5e1",
+    block_label_background_fill="#eff6ff",
+    block_label_background_fill_dark="#eff6ff",
+    block_label_text_color="#003781",
+    block_label_text_color_dark="#003781",
+    block_title_text_color="#003781",
+    block_title_text_color_dark="#003781",
+    input_background_fill="#ffffff",
+    input_background_fill_dark="#ffffff",
+    input_border_color="#cbd5e1",
+    input_border_color_dark="#cbd5e1",
+    input_placeholder_color="#64748b",
+    input_placeholder_color_dark="#64748b",
+    panel_background_fill="#f8fafc",
+    panel_background_fill_dark="#f8fafc",
+    panel_border_color="#cbd5e1",
+    panel_border_color_dark="#cbd5e1",
+    code_background_fill="#e8eef7",
+    code_background_fill_dark="#e8eef7",
+    table_even_background_fill="#ffffff",
+    table_even_background_fill_dark="#ffffff",
+    table_odd_background_fill="#f8fafc",
+    table_odd_background_fill_dark="#f8fafc",
+    table_text_color="#0f172a",
+    table_text_color_dark="#0f172a",
+    accordion_text_color="#0f172a",
+    accordion_text_color_dark="#0f172a",
+    checkbox_label_background_fill="#ffffff",
+    checkbox_label_background_fill_dark="#ffffff",
+    checkbox_label_text_color="#0f172a",
+    checkbox_label_text_color_dark="#0f172a",
+    button_primary_background_fill="#003781",
+    button_primary_background_fill_dark="#003781",
+    button_primary_background_fill_hover="#0055b8",
+    button_primary_background_fill_hover_dark="#0055b8",
+    button_primary_text_color="#ffffff",
+    button_primary_text_color_dark="#ffffff",
+    button_secondary_background_fill="#ffffff",
+    button_secondary_background_fill_dark="#ffffff",
+    button_secondary_border_color="#cbd5e1",
+    button_secondary_border_color_dark="#cbd5e1",
+    button_secondary_text_color="#1e293b",
+    button_secondary_text_color_dark="#1e293b",
+    button_secondary_background_fill_hover="#eff6ff",
+    button_secondary_background_fill_hover_dark="#eff6ff",
+    button_secondary_text_color_hover="#003781",
+    button_secondary_text_color_hover_dark="#003781",
 )
+
+APP_LIGHT_JS = """
+() => {
+    const clearDark = () => {
+        document.documentElement.classList.remove('dark');
+        document.body.classList.remove('dark');
+    };
+    clearDark();
+    new MutationObserver(clearDark).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(clearDark).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+}
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -324,8 +485,10 @@ def _render_status_banner(
     model_used: str = PRIMARY_MODEL,
     turn_count: int = 0,
     ood_triggered: bool = False,
+    mcp_calls: Optional[list[dict[str, Any]]] = None,
+    mcp_ok: bool = True,
 ) -> str:
-    """Merender banner status eksekusi agen real-time dengan indikator aktivitas yang jelas."""
+    """Merender banner status ringkas yang selalu terlihat oleh pengguna."""
     active = _is_active_stage(stage_label)
     if "Galat" in stage_label or "Error" in stage_label:
         badge_cls = "pill-err"
@@ -337,19 +500,25 @@ def _render_status_banner(
         badge_cls = "pill-ok"
 
     dot_html = "<span class='live-dot'></span>" if active else ""
+    calls_info = ""
+    if mcp_calls:
+        tool_names = " → ".join(html.escape(str(c.get("tool_name", ""))) for c in mcp_calls[-3:])
+        calls_info = f" · Alat: <code>{tool_names}</code>"
+    mcp_dot = "🟢 MCP Online" if mcp_ok else "🟡 Cek MCP"
+
     return (
         f"<div class='status-bar-card'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;'>"
         f"<div>{dot_html}<span class='pill {badge_cls}'>{html.escape(stage_label)}</span> "
         f"<strong style='margin-left:6px;'>{html.escape(detail)}</strong></div>"
         f"<div style='font-size:0.78rem;color:#475569;'>"
-        f"Model: <code>{html.escape(model_used)}</code> · Turn Sesi: <b>{turn_count}</b>"
+        f"{mcp_dot}{calls_info} · Percakapan: <b>{turn_count}</b> · <code>{html.escape(model_used)}</code>"
         f"</div></div></div>"
     )
 
 
 def _format_details_trace(trace_steps: list[dict[str, Any]], trace_raw: list[str]) -> str:
-    """Membentuk blok <details> HTML terstruktur dan terpisah rapi untuk pesan gr.Chatbot."""
+    """Membentuk blok <details> HTML ringkas dan terpisah rapi untuk pesan gr.Chatbot."""
     if not trace_steps and not trace_raw:
         return ""
 
@@ -367,23 +536,23 @@ def _format_details_trace(trace_steps: list[dict[str, Any]], trace_raw: list[str
             obs = (st.get("observation") or "-").strip()
             if len(obs) > 360:
                 obs = obs[:360] + "..."
-            args_html = f"<div><strong>Args:</strong> <code>{html.escape(str(args))}</code></div>" if args else ""
+            args_html = f"<div><strong>Argumen:</strong> <code>{html.escape(str(args))}</code></div>" if args else ""
             step_cards.append(
                 f"<div class='react-step-card'>"
                 f"<div class='react-step-head'>"
-                f"<span>Iterasi {it} · <code>{action}</code> <span style='color:#64748b;font-weight:500;'>({tool_type})</span></span>"
+                f"<span>Langkah {it} · <code>{action}</code> <span style='color:#64748b;font-weight:500;'>({tool_type})</span></span>"
                 f"<span><span class='pill {pill_cls}'>{html.escape(status.upper())}</span> "
                 f"<span style='color:#64748b;font-size:0.72rem;margin-left:4px;'>{lat} ms</span></span>"
                 f"</div>"
-                f"<div><strong>Thought:</strong> {thought}</div>"
+                f"<div><strong>Pemikiran:</strong> {thought}</div>"
                 f"{args_html}"
-                f"<div class='react-step-obs'><strong>Observation:</strong> {html.escape(obs)}</div>"
+                f"<div class='react-step-obs'><strong>Hasil Alat:</strong> {html.escape(obs)}</div>"
                 f"</div>"
             )
-        summary_label = f"🔍 Jejak Penalaran Agen (ReAct Trace — {len(trace_steps)} langkah)"
+        summary_label = f"🔍 Lihat langkah analisis AI ({len(trace_steps)} tahap)"
         inner_html = "".join(step_cards)
     else:
-        summary_label = "🔍 Jejak Penalaran Agen (ReAct Trace)"
+        summary_label = "🔍 Lihat langkah analisis AI"
         inner_html = f"<div class='react-step-obs'>{html.escape(chr(10).join(trace_raw).strip())}</div>"
 
     return (
@@ -395,9 +564,9 @@ def _format_details_trace(trace_steps: list[dict[str, Any]], trace_raw: list[str
 
 
 def _format_trace_markdown(trace_steps: list[dict[str, Any]], trace_raw: list[str]) -> str:
-    """Memformat jejak penalaran ReAct secara terstruktur untuk panel gr.Accordion."""
+    """Memformat jejak penalaran ReAct secara terstruktur untuk panel Cara AI Berpikir."""
     if not trace_steps and not trace_raw:
-        return "*Belum ada jejak penalaran pada sesi ini. Ajukan pertanyaan untuk melihat siklus Thought → Action → Observation.*"
+        return "*Belum ada langkah analisis pada sesi ini. Kirim pertanyaan untuk melihat alur **Pemikiran → Aksi Alat → Hasil** secara bertahap.*"
 
     if not trace_steps:
         return "```text\n" + "\n".join(trace_raw) + "\n```"
@@ -417,10 +586,10 @@ def _format_trace_markdown(trace_steps: list[dict[str, Any]], trace_raw: list[st
             obs = obs[:550] + "\n... [terpotong untuk ringkas]"
 
         sections.append(
-            f"#### {icon} Iterasi {it} — `{action}` ({tool_type}, {lat} ms)\n"
-            f"- **Thought:** {thought}\n"
-            f"- **Arguments:** `{args}`\n"
-            f"- **Observation:**\n```text\n{obs}\n```"
+            f"#### {icon} Langkah {it} — `{action}` ({tool_type}, {lat} ms)\n"
+            f"- **Thought (Pemikiran):** {thought}\n"
+            f"- **Action Args (Parameter):** `{args}`\n"
+            f"- **Observation (Hasil):**\n```text\n{obs}\n```"
         )
     return "\n\n---\n\n".join(sections)
 
@@ -457,7 +626,7 @@ def _render_mcp_status_html(
             exec_pill_cls = "pill-err"
         elif "Dihentikan" in exec_state:
             exec_pill_cls = "pill-warn"
-        elif "Memanggil" in exec_state or "Menalar" in exec_state:
+        elif "Memanggil" in exec_state or "Menalar" in exec_state or "Menghubungkan" in exec_state:
             exec_pill_cls = "pill-run"
         elif "Selesai" in exec_state:
             exec_pill_cls = "pill-ok"
@@ -478,7 +647,7 @@ def _render_mcp_status_html(
         exec_pill_cls = "pill-idle"
 
     cards_html: list[str] = []
-    for tool_name, desc in ALL_MCP_TOOLS:
+    for tool_name, friendly_desc in ALL_MCP_TOOLS:
         last_call = call_status_by_tool.get(tool_name)
         if active_tool == tool_name:
             cls = "active"
@@ -493,7 +662,7 @@ def _render_mcp_status_html(
         else:
             cls = "ok" if mcp_ok else "err"
             badge = "<span class='pill pill-idle'>READY</span>"
-            meta = desc
+            meta = friendly_desc
         cards_html.append(
             f"<div class='mcp-item {cls}'>"
             f"<div style='display:flex;justify-content:space-between;align-items:center;gap:4px;'>"
@@ -510,11 +679,11 @@ def _render_mcp_status_html(
         rag_cls = "ok" if st == "success" else "err"
         pill_cls = "pill-ok" if st == "success" else "pill-warn"
         rag_badge = f"<span class='pill {pill_cls}'>{html.escape(st.upper())}</span>"
-        rag_meta = f"{rag_call.get('latency_ms', 0.0)} ms · {chroma_count} chunk"
+        rag_meta = f"{rag_call.get('latency_ms', 0.0)} ms · {chroma_count} dokumen"
     else:
         rag_cls = "ok" if chroma_ok else "err"
         rag_badge = "<span class='pill pill-ok'>INDEXED</span>" if chroma_ok else "<span class='pill pill-err'>OFFLINE</span>"
-        rag_meta = f"ChromaDB cosine ({chroma_count} chunk)"
+        rag_meta = f"Pencari SOP ({chroma_count} chunk)"
 
     cards_html.append(
         f"<div class='mcp-item {rag_cls}'>"
@@ -556,7 +725,7 @@ def _render_mcp_status_html(
     summary_html = (
         f"<div class='panel-card'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;'>"
-        f"<strong style='color:#003781;font-size:0.91rem;'>🔌 Status FastMCP Server &amp; Alat</strong>"
+        f"<strong style='color:#003781;font-size:0.90rem;'>🔌 Status FastMCP Server &amp; Alat</strong>"
         f"<div style='display:flex;gap:6px;align-items:center;flex-wrap:wrap;'>"
         f"<span class='pill {exec_pill_cls}'>{html.escape(exec_label)}</span>"
         f"<span class='pill {server_badge_cls}'>{server_badge_txt}</span>"
@@ -570,7 +739,7 @@ def _render_mcp_status_html(
         df_calls = pd.DataFrame(
             [
                 {
-                    "Iter": c.get("iteration"),
+                    "Langkah": c.get("iteration"),
                     "Alat": c.get("tool_name"),
                     "Tipe": c.get("tool_type"),
                     "Status": c.get("status"),
@@ -582,7 +751,7 @@ def _render_mcp_status_html(
         )
     else:
         df_calls = pd.DataFrame(
-            columns=["Iter", "Alat", "Tipe", "Status", "Latensi (ms)", "Ringkasan"]
+            columns=["Langkah", "Alat", "Tipe", "Status", "Latensi (ms)", "Ringkasan"]
         )
 
     return summary_html, df_calls
@@ -598,25 +767,24 @@ def _render_sources_panel(
         header_html = (
             "<div class='panel-card' style='border-left:4px solid #f59e0b;'>"
             "<span class='pill pill-warn'>🛡️ SAFE REFUSAL AKTIF (OOD)</span>"
-            "<p style='margin:8px 0 0 0;font-size:0.83rem;color:#334155;'>"
-            "Skor kemiripan semantik berada di bawah ambang batas <code>OOD_THRESHOLD</code>. "
-            "Agen menolak menjawab di luar domain SOP Allianz tanpa mengarang fakta.</p></div>"
+            "<p style='margin:7px 0 0 0;font-size:0.83rem;color:#334155;'>"
+            "Pertanyaan ini berada di luar cakupan dokumen SOP asuransi Allianz, sehingga AI menolak menjawab tanpa mengarang fakta.</p></div>"
         )
-        return header_html, gr.update(choices=[], value=None), "*Tidak ada dokumen SOP yang lolos ambang batas relevansi.*"
+        return header_html, gr.update(choices=[], value=None), "*Tidak ada dokumen SOP yang sesuai dengan topik pertanyaan.*"
 
     if not sources:
         header_html = (
             "<div class='panel-card'>"
-            "<span class='pill pill-idle'>MENUNGGU KUERI SOP</span>"
-            "<p style='margin:8px 0 0 0;font-size:0.83rem;color:#475569;'>"
-            "Kutipan dokumen SOP terhubung (<i>grounded sources</i>) dari ChromaDB akan tampil otomatis di sini saat agen merujuk kebijakan SOP.</p></div>"
+            "<span class='pill pill-idle'>MENUNGGU PERTANYAAN SOP</span>"
+            "<p style='margin:7px 0 0 0;font-size:0.83rem;color:#475569;'>"
+            "Saat AI merujuk aturan polis atau SOP Allianz, kutipan dokumen asli akan tampil di sini untuk Anda periksa.</p></div>"
         )
-        return header_html, gr.update(choices=[], value=None), "*Belum ada kutipan dokumen SOP yang diambil pada giliran ini.*"
+        return header_html, gr.update(choices=[], value=None), "*Belum ada kutipan SOP yang dipakai pada giliran percakapan ini.*"
 
     labels: list[str] = []
     source_map: dict[str, dict[str, Any]] = {}
     for idx, ch in enumerate(sources, start=1):
-        label = f"{idx}. {ch['source']} | {ch['section']} (Sim: {ch['similarity']:.2f})"
+        label = f"{idx}. {ch['source']} | {ch['section']} (Relevansi: {ch['similarity']:.2f})"
         labels.append(label)
         source_map[label] = ch
 
@@ -627,25 +795,25 @@ def _render_sources_panel(
     header_html = (
         f"<div class='panel-card' style='border-left:4px solid #10b981;'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
-        f"<strong style='color:#003781;font-size:0.90rem;'>📚 Kutipan Tervalidasi ({len(sources)} Chunk)</strong>"
+        f"<strong style='color:#003781;font-size:0.89rem;'>📚 Kutipan SOP Terhubung ({len(sources)} Sumber)</strong>"
         f"<span class='pill pill-ok'>GROUNDED SOP</span>"
         f"</div>"
-        f"<p style='margin:6px 0 0 0;font-size:0.79rem;color:#475569;'>"
-        f"Pilih sumber di dropdown untuk memeriksa cuplikan isi SOP asli beserta skor relevansi.</p></div>"
+        f"<p style='margin:5px 0 0 0;font-size:0.79rem;color:#475569;'>"
+        f"Pilih salah satu rujukan di bawah untuk memeriksa teks SOP asli dan tingkat kemiripannya.</p></div>"
     )
 
     preview_html = (
         f"<div class='source-box'>"
         f"<div style='display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:4px;'>"
         f"<span><strong>Dokumen:</strong> <code>{html.escape(chosen['source'])}</code></span>"
-        f"<span class='pill pill-ok'>Cosine Sim: {chosen['similarity']:.4f} ({sim_pct}%)</span>"
+        f"<span class='pill pill-ok'>Skor Kemiripan: {chosen['similarity']:.4f} ({sim_pct}%)</span>"
         f"</div>"
         f"<div class='sim-bar-track'><div class='sim-bar-fill' style='width:{sim_pct}%;'></div></div>"
-        f"<div style='font-size:0.80rem;color:#475569;margin-bottom:8px;'>"
+        f"<div style='font-size:0.79rem;color:#475569;margin-bottom:8px;'>"
         f"<strong>Bagian:</strong> {html.escape(chosen['section'])} · "
-        f"<strong>Chunk ID:</strong> <code>{html.escape(chosen['chunk_id'])}</code>"
+        f"<strong>ID Chunk:</strong> <code>{html.escape(chosen['chunk_id'])}</code>"
         f"</div>"
-        f"<div style='white-space:pre-wrap;font-size:0.83rem;color:#0f172a;background:#ffffff;padding:10px;border-radius:6px;border:1px solid #e2e8f0;'>"
+        f"<div style='white-space:pre-wrap;font-size:0.83rem;color:#0f172a;background:#ffffff;padding:10px;border-radius:8px;border:1px solid #e2e8f0;'>"
         f"{html.escape(chosen['text'])}</div>"
         f"</div>"
     )
@@ -690,8 +858,15 @@ async def handle_chat_stream(
     """
     clean_query = (user_message or "").strip()
     turn_num = len(session_turns or []) // 2
+    mcp_ok = (health_state or {}).get("mcp_ok", True)
     if not clean_query:
-        status_html = _render_status_banner("Input Kosong", "Masukkan pertanyaan terlebih dahulu.", model_choice, turn_num)
+        status_html = _render_status_banner(
+            "Input Kosong",
+            "Ketik pertanyaan terlebih dahulu sebelum mengirim.",
+            model_choice,
+            turn_num,
+            mcp_ok=mcp_ok,
+        )
         yield (
             "",
             chatbot_messages,
@@ -711,7 +886,7 @@ async def handle_chat_stream(
 
     updated_chat = list(chatbot_messages or [])
     updated_chat.append({"role": "user", "content": clean_query})
-    updated_chat.append({"role": "assistant", "content": "⏳ *Menghubungkan ke agen ReAct, RAG ChromaDB, dan FastMCP...*"})
+    updated_chat.append({"role": "assistant", "content": "⏳ *Sedang menyiapkan analisis & menghubungkan alat...*"})
 
     preferred = None if (model_choice or "").startswith("Auto") else model_choice
     resolved_key = (api_key_override or "").strip() or os.environ.get("GEMINI_API_KEY", "")
@@ -727,13 +902,13 @@ async def handle_chat_stream(
         [],
         [],
         False,
-        _render_status_banner("Inisialisasi", "Memulai siklus ReAct...", preferred or PRIMARY_MODEL, next_turn),
+        _render_status_banner("Memulai", "Menghubungkan ke asisten AI & alat klaim...", preferred or PRIMARY_MODEL, next_turn, mcp_ok=mcp_ok),
         mcp_html,
         df_mcp,
         src_head,
         src_drop,
         src_prev,
-        "*Menunggu iterasi penalaran pertama...*",
+        "*Menunggu langkah analisis pertama...*",
     )
 
     last_sources: list[dict[str, Any]] = []
@@ -763,7 +938,7 @@ async def handle_chat_stream(
             active_tool = event.get("tool_name") if stage == "tool_start" else None
 
             if stage == "thinking":
-                exec_state = f"Menalar (Iterasi {event.get('iteration', 1)})"
+                exec_state = f"Menalar (Langkah {event.get('iteration', 1)})"
             elif stage == "tool_start":
                 exec_state = f"Memanggil Tool: {active_tool}"
             elif stage == "answer_token":
@@ -822,6 +997,8 @@ async def handle_chat_stream(
                 used_model,
                 next_turn,
                 ood_triggered=last_ood,
+                mcp_calls=last_calls,
+                mcp_ok=mcp_ok,
             )
 
             yield (
@@ -861,6 +1038,8 @@ async def handle_chat_stream(
                 used_model,
                 len(new_session) // 2,
                 ood_triggered=last_ood,
+                mcp_calls=last_calls,
+                mcp_ok=mcp_ok,
             ),
             final_mcp_html,
             final_df_mcp,
@@ -875,7 +1054,7 @@ async def handle_chat_stream(
     except Exception as exc:
         err_msg = (
             f"⚠️ **Terjadi kendala saat memproses permintaan:** `{exc}`\n\n"
-            "Pastikan `GEMINI_API_KEY` valid di environment variable atau isi melalui panel **⚙️ Kontrol Human-Agency & Konfigurasi Sesi**."
+            "Pastikan `GEMINI_API_KEY` valid di environment variable atau isi melalui tab **⚙️ Pengaturan** di panel kanan."
         )
         updated_chat[-1] = {"role": "assistant", "content": err_msg}
         mcp_html, df_mcp = _render_mcp_status_html(health_state, last_calls, exec_state="Error Eksekusi")
@@ -887,7 +1066,7 @@ async def handle_chat_stream(
             last_sources,
             last_calls,
             last_ood,
-            _render_status_banner("Galat Sistem", str(exc)[:140], used_model, turn_num),
+            _render_status_banner("Galat Sistem", str(exc)[:140], used_model, turn_num, mcp_calls=last_calls, mcp_ok=mcp_ok),
             mcp_html,
             df_mcp,
             src_head,
@@ -915,11 +1094,14 @@ def handle_stop_generation(
 
     preferred = PRIMARY_MODEL if (model_choice or "").startswith("Auto") else (model_choice or PRIMARY_MODEL)
     turn_num = len(session_turns or []) // 2
+    mcp_ok = (health_state or {}).get("mcp_ok", True)
     status_html = _render_status_banner(
         "Dihentikan Pengguna",
-        "Generasi dihentikan. Anda dapat mengubah prompt atau melanjutkan percakapan.",
+        "Generasi dihentikan. Anda dapat mengubah pertanyaan atau melanjutkan dialog.",
         preferred,
         turn_num,
+        mcp_calls=last_calls,
+        mcp_ok=mcp_ok,
     )
     mcp_html, df_mcp = _render_mcp_status_html(health_state, last_calls or [], active_tool=None, exec_state="Dihentikan")
     return updated_chat, status_html, mcp_html, df_mcp
@@ -928,9 +1110,10 @@ def handle_stop_generation(
 def reset_session(health_state: dict[str, Any]) -> tuple[Any, ...]:
     """Mengatur ulang riwayat percakapan multi-turn dan panel transparansi."""
     init_chat = [{"role": "assistant", "content": WELCOME_MESSAGE}]
+    mcp_ok = (health_state or {}).get("mcp_ok", True)
     mcp_html, df_mcp = _render_mcp_status_html(health_state, [], exec_state="Idle")
     src_head, src_drop, src_prev = _render_sources_panel([], False)
-    status_html = _render_status_banner("Sesi Baru Siap", "Konteks percakapan multi-turn telah direset.", PRIMARY_MODEL, 0)
+    status_html = _render_status_banner("Siap Membantu", "Sesi percakapan baru telah dimulai.", PRIMARY_MODEL, 0, mcp_ok=mcp_ok)
     return (
         "",
         init_chat,
@@ -944,7 +1127,7 @@ def reset_session(health_state: dict[str, Any]) -> tuple[Any, ...]:
         src_head,
         src_drop,
         src_prev,
-        "*Belum ada jejak penalaran pada sesi ini.*",
+        "*Belum ada langkah analisis pada sesi ini. Kirim pertanyaan untuk melihat alur **Pemikiran → Aksi Alat → Hasil**.*",
     )
 
 
@@ -977,7 +1160,7 @@ def export_audit_transcript(
         if calls:
             for c in calls:
                 lines.append(
-                    f"- Iterasi {c.get('iteration')}: `{c.get('tool_name')}` ({c.get('tool_type')}) "
+                    f"- Langkah {c.get('iteration')}: `{c.get('tool_name')}` ({c.get('tool_type')}) "
                     f"→ **{c.get('status')}** ({c.get('latency_ms')} ms) — {c.get('summary')}"
                 )
         else:
@@ -1005,17 +1188,18 @@ async def refresh_health_state() -> tuple[dict[str, Any], str, str]:
         mcp_html, _ = _render_mcp_status_html(health, [], exec_state="Idle")
         all_ok = health.get("mcp_ok") and health.get("chroma_ok") and health.get("sqlite_ok")
         banner = _render_status_banner(
-            "Sistem Siap" if all_ok else "Perlu Perhatian",
-            f"ChromaDB: {health.get('chroma_count', 0)} chunk · SQLite: {health.get('sqlite_count', 0)} klaim · "
-            f"MCP Tools: {len(health.get('mcp_tools', []))} aktif ({health.get('mcp_latency_ms', 0)} ms)",
+            "Siap Membantu" if all_ok else "Perlu Perhatian",
+            f"Basis SOP: {health.get('chroma_count', 0)} dokumen · Database: {health.get('sqlite_count', 0)} klaim · "
+            f"{len(health.get('mcp_tools', []))} alat siap ({health.get('mcp_latency_ms', 0)} ms)",
             PRIMARY_MODEL,
             0,
+            mcp_ok=bool(health.get("mcp_ok", False)),
         )
         return health, mcp_html, banner
     except Exception as exc:
         err_health = {"mcp_ok": False, "chroma_ok": False, "sqlite_ok": False, "error": str(exc)}
         mcp_html, _ = _render_mcp_status_html(err_health, [], exec_state="Error Probe")
-        banner = _render_status_banner("Perlu Perhatian", f"Gagal memeriksa kesehatan sistem: {exc}", PRIMARY_MODEL, 0)
+        banner = _render_status_banner("Perlu Perhatian", f"Gagal memeriksa koneksi sistem: {exc}", PRIMARY_MODEL, 0, mcp_ok=False)
         return err_health, mcp_html, banner
 
 
@@ -1297,7 +1481,7 @@ def build_app() -> gr.Blocks:
     )
     initial_src_head, _, initial_src_prev = _render_sources_panel([], False)
 
-    with gr.Blocks(title="Allianz Claim AI Copilot — Milestone 5", analytics_enabled=False, fill_width=True) as blocks:
+    with gr.Blocks(title="Allianz Claim AI Copilot", analytics_enabled=False, fill_width=True) as blocks:
         # State sesi multi-turn & transparansi
         session_state = gr.State([])
         sources_state = gr.State([])
@@ -1308,14 +1492,15 @@ def build_app() -> gr.Blocks:
         gr.HTML(
             """
             <div class="allianz-hero">
-                <h1>Allianz Claim AI Copilot 🛡️ — Sistem Orkestrasi Verifikasi Klaim Cerdas</h1>
-                <p>Purwarupa Antarmuka Web Interaktif (Milestone 5) · Integrasi End-to-End Milestone 1 s.d. Milestone 4</p>
+                <div>
+                    <h1>Allianz Claim AI Copilot 🛡️</h1>
+                    <p>Asisten Cerdas Verifikasi Klaim Asuransi Kesehatan · Integrasi Alur Verifikasi, Jadwal Tim, SOP &amp; Database Klaim</p>
+                </div>
                 <div class="hero-badges">
-                    <span class="hero-badge">M1: Uniform Cost Search</span>
-                    <span class="hero-badge">M2: CSP AC-3 + MRV &amp; GA</span>
-                    <span class="hero-badge">M3: ChromaDB RAG (205 Chunk SOP)</span>
-                    <span class="hero-badge">M4: ReAct Agent + FastMCP SQLite</span>
-                    <span class="hero-badge">M5: Gradio Streaming &amp; Human-Agency</span>
+                    <span class="hero-badge">Rute UCS (M1)</span>
+                    <span class="hero-badge">Jadwal CSP/GA (M2)</span>
+                    <span class="hero-badge">205 SOP RAG (M3)</span>
+                    <span class="hero-badge">ReAct + FastMCP (M4)</span>
                 </div>
             </div>
             """
@@ -1323,25 +1508,25 @@ def build_app() -> gr.Blocks:
 
         with gr.Tabs():
             # ===============================================================
-            # TAB 1: AI COPILOT & TRANSPARANSI REAL-TIME
+            # TAB 1: ASISTEN AI KLAIM (RINGKAS, BERSIH & TERORGANISIR)
             # ===============================================================
-            with gr.Tab("🤖 AI Copilot & Transparansi ReAct"):
+            with gr.Tab("💬 Asisten AI Klaim"):
                 status_banner = gr.HTML(
                     _render_status_banner(
-                        "Sistem Siap",
-                        "Masukkan pertanyaan verifikasi klaim atau pilih skenario bisnis di bawah.",
+                        "Siap Membantu",
+                        "Ketik pertanyaan klaim di kiri, lalu periksa sumber SOP & aktivitas alat AI di panel kanan.",
                         PRIMARY_MODEL,
                         0,
                     )
                 )
 
                 with gr.Row(equal_height=False):
-                    # Kolom Kiri: Area Dialog Multi-Turn + Streaming + Human-Agency Controls
+                    # Kolom Kiri: Ruang Percakapan Utama + Kontrol Human-Agency
                     with gr.Column(scale=7, min_width=420):
                         chatbot = gr.Chatbot(
                             value=[{"role": "assistant", "content": WELCOME_MESSAGE}],
-                            label="Dialog Interaktif Allianz AI Copilot (Multi-Turn)",
-                            height=500,
+                            label="Percakapan dengan Asisten Klaim",
+                            height=460,
                             resizable=True,
                             layout="bubble",
                             sanitize_html=False,
@@ -1351,7 +1536,7 @@ def build_app() -> gr.Blocks:
 
                         with gr.Row():
                             msg_input = gr.Textbox(
-                                placeholder="Ketik pertanyaan verifikasi klaim atau tekan Enter untuk mengirim...",
+                                placeholder="Ketik pertanyaan Anda (tekan Enter untuk kirim)...",
                                 label="Pesan Pengguna",
                                 show_label=False,
                                 scale=7,
@@ -1359,17 +1544,17 @@ def build_app() -> gr.Blocks:
                             )
                             send_btn = gr.Button("Kirim 🚀", variant="primary", scale=2)
                             stop_btn = gr.Button("⏹️ Hentikan", variant="stop", scale=1)
-                            reset_btn = gr.Button("🔄 Sesi Baru", variant="secondary", scale=2)
+                            reset_btn = gr.Button("🔄 Chat Baru", variant="secondary", scale=2)
 
-                        gr.Markdown("##### ⚡ Skenario Bisnis Cepat (1-Klik Mengisi Prompt)")
-                        with gr.Row():
-                            btn_s1 = gr.Button("📋 Cek Klaim & Estimasi 80%", size="sm")
-                            btn_s2 = gr.Button("📈 Ubah Tanggungan 90% (Lanjut)", size="sm")
-                            btn_s3 = gr.Button("🔍 Cek Klaim 0487 (Auto-Format)", size="sm")
-                            btn_s4 = gr.Button("🛡️ Audit Fraud & Jadwal Tim", size="sm")
-                            btn_s5 = gr.Button("🚫 Uji Batas Domain (STNK)", size="sm")
+                        gr.Markdown("##### 💡 Contoh Pertanyaan Cepat *(klik untuk mengisi kotak pesan)*")
+                        with gr.Row(elem_classes=["quick-prompts-wrap"]):
+                            btn_s1 = gr.Button("1. Cek Klaim & Estimasi 80%", size="sm", variant="secondary")
+                            btn_s2 = gr.Button("2. Ubah Tanggungan 90% (Lanjut)", size="sm", variant="secondary")
+                            btn_s3 = gr.Button("3. Cek Nomor 0487 (Auto-Format)", size="sm", variant="secondary")
+                            btn_s4 = gr.Button("4. Audit Fraud & Jadwal Tim", size="sm", variant="secondary")
+                            btn_s5 = gr.Button("5. Tanya Di Luar SOP (STNK)", size="sm", variant="secondary")
 
-                        with gr.Accordion("💡 Contoh Pertanyaan Skenario Bisnis Lengkap (gr.Examples)", open=False):
+                        with gr.Accordion("📖 Lihat Teks Lengkap Contoh Skenario Bisnis (gr.Examples)", open=False):
                             gr.Examples(
                                 examples=[
                                     [QUICK_SCENARIOS["s1"]],
@@ -1379,81 +1564,91 @@ def build_app() -> gr.Blocks:
                                     [QUICK_SCENARIOS["s5"]],
                                 ],
                                 inputs=[msg_input],
-                                label="Klik salah satu contoh untuk mengisi kotak pesan:",
+                                label="Pilih contoh untuk menyalin pertanyaan ke kotak input:",
                             )
 
-                    # Kolom Kanan: Panel Transparansi (MCP Status, Grounded Sources, Accordion ReAct, HITL)
+                    # Kolom Kanan: Panel Transparansi Rapi Berbasis Sub-Tab
                     with gr.Column(scale=5, min_width=360):
-                        mcp_status_html = gr.HTML(initial_mcp_html)
-                        with gr.Row():
-                            probe_btn = gr.Button("🔄 Cek Kesehatan MCP & Subsistem", size="sm", variant="secondary")
-                            export_btn = gr.DownloadButton("📥 Ekspor Log Audit (.md)", size="sm", variant="secondary")
+                        with gr.Tabs():
+                            with gr.Tab("📚 Sumber SOP"):
+                                sources_header_html = gr.HTML(initial_src_head)
+                                source_selector = gr.Dropdown(
+                                    choices=[],
+                                    value=None,
+                                    label="Pilih Dokumen Rujukan",
+                                    interactive=True,
+                                )
+                                source_preview_html = gr.HTML(initial_src_prev)
 
-                        sources_header_html = gr.HTML(initial_src_head)
-                        source_selector = gr.Dropdown(
-                            choices=[],
-                            value=None,
-                            label="Pilih Dokumen Rujukan (Grounded Source)",
-                            interactive=True,
-                        )
-                        source_preview_html = gr.HTML(initial_src_prev)
+                            with gr.Tab("🔌 Alat MCP & Log"):
+                                mcp_status_html = gr.HTML(initial_mcp_html)
+                                with gr.Row():
+                                    probe_btn = gr.Button("🔄 Cek Ulang Koneksi MCP", size="sm", variant="secondary")
+                                    export_btn = gr.DownloadButton("📥 Unduh Log Audit (.md)", size="sm", variant="secondary")
+                                gr.Markdown("##### 📊 Riwayat Pemanggilan Alat pada Respons Ini")
+                                mcp_calls_df = gr.Dataframe(
+                                    value=initial_mcp_df,
+                                    interactive=False,
+                                    wrap=True,
+                                    max_height=220,
+                                )
 
-                        with gr.Accordion("🧠 Jejak Penalaran Agen (ReAct Thought → Action → Observation)", open=False):
-                            trace_markdown = gr.Markdown(
-                                "*Belum ada jejak penalaran pada sesi ini. Ajukan pertanyaan untuk melihat siklus Thought → Action → Observation.*"
-                            )
+                            with gr.Tab("🧠 Cara AI Berpikir"):
+                                gr.HTML(
+                                    "<div class='guide-note'>Menampilkan langkah penalaran agen ReAct "
+                                    "(<b>Pemikiran → Pemanggilan Alat → Hasil Observasi</b>) secara terpisah dari jawaban akhir.</div>"
+                                )
+                                with gr.Accordion("🔍 Rincian Langkah Analisis AI (Thought Trace)", open=True):
+                                    trace_markdown = gr.Markdown(
+                                        "*Belum ada langkah analisis pada sesi ini. Kirim pertanyaan untuk melihat alur **Pemikiran → Aksi Alat → Hasil** secara bertahap.*"
+                                    )
 
-                        with gr.Accordion("📊 Telemetri Eksekusi Alat (MCP & RAG)", open=False):
-                            mcp_calls_df = gr.Dataframe(
-                                value=initial_mcp_df,
-                                interactive=False,
-                                wrap=True,
-                                max_height=220,
-                            )
-
-                        with gr.Accordion("⚙️ Kontrol Human-Agency & Konfigurasi Sesi", open=False):
-                            model_dropdown = gr.Dropdown(
-                                choices=[
-                                    "Auto (gemini-2.5-flash + fallback)",
-                                    "gemini-2.5-flash",
-                                    "gemini-3.5-flash",
-                                    "gemini-3.5-flash-lite",
-                                ],
-                                value="Auto (gemini-2.5-flash + fallback)",
-                                label="Model LLM Gemini",
-                            )
-                            ood_slider = gr.Slider(
-                                minimum=0.30,
-                                maximum=0.75,
-                                step=0.05,
-                                value=OOD_THRESHOLD,
-                                label="Ambang Batas Out-of-Domain (OOD Threshold)",
-                            )
-                            max_iter_slider = gr.Slider(
-                                minimum=3,
-                                maximum=15,
-                                step=1,
-                                value=10,
-                                label="Maksimum Iterasi ReAct",
-                            )
-                            embed_details_chk = gr.Checkbox(
-                                value=True,
-                                label="Sematkan Accordion <details> Jejak Penalaran di dalam Chat",
-                            )
-                            api_key_box = gr.Textbox(
-                                value="",
-                                type="password",
-                                label="Override GEMINI_API_KEY (Opsional per sesi)",
-                                placeholder="Kosongkan jika sudah diset di environment variable",
-                            )
+                            with gr.Tab("⚙️ Pengaturan"):
+                                gr.HTML(
+                                    "<div class='guide-note'>Kontrol <b>Human-Agency</b> untuk mengatur model, ketelitian pencarian SOP, dan kunci API sesi.</div>"
+                                )
+                                model_dropdown = gr.Dropdown(
+                                    choices=[
+                                        "Auto (gemini-2.5-flash + fallback)",
+                                        "gemini-2.5-flash",
+                                        "gemini-3.5-flash",
+                                        "gemini-3.5-flash-lite",
+                                    ],
+                                    value="Auto (gemini-2.5-flash + fallback)",
+                                    label="Model LLM Gemini",
+                                )
+                                ood_slider = gr.Slider(
+                                    minimum=0.30,
+                                    maximum=0.75,
+                                    step=0.05,
+                                    value=OOD_THRESHOLD,
+                                    label="Ketelitian Kecocokan SOP (Ambang OOD)",
+                                )
+                                max_iter_slider = gr.Slider(
+                                    minimum=3,
+                                    maximum=15,
+                                    step=1,
+                                    value=10,
+                                    label="Batas Maksimum Langkah Analisis",
+                                )
+                                embed_details_chk = gr.Checkbox(
+                                    value=True,
+                                    label="Sertakan lipatan ringkasan langkah analisis (<details>) di dalam gelembung chat",
+                                )
+                                api_key_box = gr.Textbox(
+                                    value="",
+                                    type="password",
+                                    label="GEMINI_API_KEY Sesi (Opsional)",
+                                    placeholder="Kosongkan jika sudah diatur di terminal / environment",
+                                )
 
             # ===============================================================
             # TAB 2: MILESTONE 1 — OPTIMASI RUTE UCS
             # ===============================================================
-            with gr.Tab("🧭 M1: Optimasi Rute (UCS)"):
+            with gr.Tab("🗺️ Simulasi Alur Verifikasi (M1)"):
                 gr.Markdown(
-                    "### Simulator Pencarian Jalur Verifikasi Optimal — Uniform Cost Search (Milestone 1)\n"
-                    "Menghitung rute biaya/waktu minimum antar tahap verifikasi klaim Allianz."
+                    "### Simulator Jalur Verifikasi Klaim Tercepat — Uniform Cost Search\n"
+                    "Pilih tahap awal dan tujuan untuk melihat jalur pemeriksaan dengan total waktu paling singkat."
                 )
                 with gr.Row():
                     with gr.Column(scale=5):
@@ -1461,13 +1656,13 @@ def build_app() -> gr.Blocks:
                         m1_start = gr.Dropdown(choices=ucs_nodes, value="Pengajuan", label="Tahap Awal")
                         m1_goal = gr.Dropdown(choices=ucs_nodes, value="Pencairan", label="Tahap Tujuan")
                         m1_run_btn = gr.Button("Hitung Rute Optimal UCS 🚀", variant="primary")
-                        m1_result_md = gr.Markdown("*Klik tombol untuk menghitung rute optimal UCS.*")
+                        m1_result_md = gr.Markdown("*Klik tombol di atas untuk menghitung rute tercepat.*")
                         m1_steps_df = gr.Dataframe(interactive=False, label="Rincian Transisi Tahap Optimal")
                     with gr.Column(scale=5):
                         if GRAPH_IMAGE_PATH.exists():
                             gr.Image(
                                 value=str(GRAPH_IMAGE_PATH),
-                                label="Visualisasi Graf Ruang Keadaan Allianz (graph_alianz.png)",
+                                label="Peta Alur Verifikasi Klaim Allianz (graph_alianz.png)",
                                 interactive=False,
                             )
                         else:
@@ -1476,10 +1671,10 @@ def build_app() -> gr.Blocks:
             # ===============================================================
             # TAB 3: MILESTONE 2 — PENJADWALAN VERIFIKATOR (CSP AC-3+MRV & GA)
             # ===============================================================
-            with gr.Tab("📅 M2: Penjadwalan (CSP & GA)"):
+            with gr.Tab("👥 Penjadwalan Tim Evaluator (M2)"):
                 gr.Markdown(
-                    "### Pemecahan Batasan Penugasan Evaluator Klaim (Milestone 2)\n"
-                    "Mengoptimasi alokasi staf berdasarkan kualifikasi tahap, eksklusivitas shift, masa istirahat malam-ke-pagi, dan kapasitas beban kerja mingguan."
+                    "### Optimasi Jadwal Tugas Staf Verifikator Klaim (CSP & Genetic Algorithm)\n"
+                    "Menyusun jadwal shift otomatis dengan mematuhi sertifikasi staf, aturan istirahat malam-ke-pagi, dan batas beban kerja mingguan."
                 )
                 with gr.Row():
                     m2_scale = gr.Radio(
@@ -1488,7 +1683,7 @@ def build_app() -> gr.Blocks:
                             "Skala Besar (7 Hari, 84 Slot, 24 Staf)",
                         ],
                         value="Skala Kecil (3 Hari, 24 Slot, 8 Staf)",
-                        label="Skala Masalah",
+                        label="Pilih Skala Penjadwalan",
                     )
                     m2_method = gr.Radio(
                         choices=[
@@ -1496,25 +1691,25 @@ def build_app() -> gr.Blocks:
                             "Genetic Algorithm (Elitism)",
                         ],
                         value="CSP (AC-3 + Backtracking MRV)",
-                        label="Algoritma Solver",
+                        label="Pilih Metode Optimasi",
                     )
-                m2_run_btn = gr.Button("Jalankan Optimasi Penjadwalan 📅", variant="primary")
-                m2_summary_md = gr.Markdown("*Klik tombol di atas untuk menjalankan solver CSP/GA.*")
-                m2_schedule_df = gr.Dataframe(interactive=False, wrap=True, max_height=380, label="Hasil Jadwal Penugasan Evaluator")
+                m2_run_btn = gr.Button("Buat Jadwal Evaluator 📅", variant="primary")
+                m2_summary_md = gr.Markdown("*Klik tombol di atas untuk menghasilkan jadwal tugas evaluator.*")
+                m2_schedule_df = gr.Dataframe(interactive=False, wrap=True, max_height=380, label="Tabel Jadwal Penugasan Evaluator")
 
             # ===============================================================
-            # TAB 4: MILESTONE 3 & 4 — RAG INSPECTOR, SQLITE & HITL REVIEW
+            # TAB 4: MILESTONE 3 & 4 — DATA KLAIM & BASIS SOP
             # ===============================================================
-            with gr.Tab("📚 M3 & M4: RAG SOP & Data Klaim"):
+            with gr.Tab("📂 Data Klaim & Basis SOP (M3–M4)"):
                 m4_kpi_html = gr.HTML(initial_kpi_html)
                 with gr.Row():
                     with gr.Column(scale=6):
-                        gr.Markdown("### 📋 Database Klaim Operasional (`data/klaim.db`)")
+                        gr.Markdown("### 📋 Daftar Klaim Operasional (`data/klaim.db`)")
                         status_opts = ["Semua"] + sorted(initial_claims_df["Status"].unique().tolist()) if not initial_claims_df.empty else ["Semua"]
                         m4_filter = gr.Dropdown(choices=status_opts, value="Semua", label="Filter Status Klaim")
                         m4_claims_df = gr.Dataframe(value=initial_claims_df, interactive=False, wrap=True, max_height=260)
 
-                        gr.Markdown("#### ✋ Keputusan Human-in-the-Loop (Pembaruan Status Klaim)")
+                        gr.Markdown("#### ✋ Persetujuan / Pembaruan Status oleh Petugas (Human-in-the-Loop)")
                         with gr.Row():
                             hitl_claim_id = gr.Dropdown(choices=claim_ids, value=claim_ids[0], label="No. Klaim", allow_custom_value=True)
                             hitl_new_status = gr.Dropdown(
@@ -1524,25 +1719,25 @@ def build_app() -> gr.Blocks:
                             )
                         hitl_note = gr.Textbox(label="Catatan Verifikator (Opsional)", placeholder="Misal: Dokumen RS & polis tervalidasi")
                         with gr.Row():
-                            hitl_save_btn = gr.Button("Simpan Keputusan HITL ✅", variant="primary")
-                            hitl_reset_btn = gr.Button("Reset Seed Awal 🔄", variant="secondary")
+                            hitl_save_btn = gr.Button("Simpan Status Klaim ✅", variant="primary")
+                            hitl_reset_btn = gr.Button("Pulihkan 4 Data Awal 🔄", variant="secondary")
                         hitl_feedback_md = gr.Markdown("")
 
                     with gr.Column(scale=6):
                         m4_plot = gr.Plot(value=initial_fig, label="Distribusi Status Klaim")
-                        gr.Markdown("### 🔍 RAG Semantic Search & OOD Inspector (Milestone 3)")
+                        gr.Markdown("### 🔍 Pencarian Langsung Basis Pengetahuan SOP (ChromaDB)")
                         m3_query = gr.Textbox(
                             value="syarat pengajuan klaim rawat inap dan batas waktu",
-                            label="Kueri Uji Pencarian Semantik ChromaDB",
+                            label="Kata Kunci / Pertanyaan SOP",
                         )
                         with gr.Row():
-                            m3_topk = gr.Slider(1, 6, value=3, step=1, label="Top-K Chunk")
-                            m3_thresh = gr.Slider(0.30, 0.75, value=OOD_THRESHOLD, step=0.05, label="Ambang OOD")
-                        m3_search_btn = gr.Button("Cari di ChromaDB (205 Chunk) 🔎", variant="primary")
+                            m3_topk = gr.Slider(1, 6, value=3, step=1, label="Jumlah Dokumen")
+                            m3_thresh = gr.Slider(0.30, 0.75, value=OOD_THRESHOLD, step=0.05, label="Ambang Relevansi")
+                        m3_search_btn = gr.Button("Cari di 205 Chunk SOP 🔎", variant="primary")
                         m3_summary_md = gr.Markdown("")
                         m3_results_df = gr.Dataframe(interactive=False, wrap=True, max_height=240)
 
-                        with gr.Accordion(f"📂 Daftar Korpus SOP ({len(sop_catalog_df)} Berkas di data/corpus)", open=False):
+                        with gr.Accordion(f"📁 Daftar Berkas SOP ({len(sop_catalog_df)} File di data/corpus)", open=False):
                             gr.Dataframe(value=sop_catalog_df, interactive=False, max_height=220)
 
         # -------------------------------------------------------------------
@@ -1657,6 +1852,8 @@ def main() -> None:
         server_port=server_port,
         theme=APP_THEME,
         css=APP_CSS,
+        js=APP_LIGHT_JS,
+        head='<meta name="color-scheme" content="light">',
         show_error=True,
     )
 

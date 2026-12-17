@@ -22,10 +22,10 @@ Repositori proyek terpadu **10S3001 – Kecerdasan Buatan (+P)** hingga **Tugas 
      - `alokasi_jadwal_verifikator(skala, metode)`
 5. **Milestone 5 — Antarmuka Web Interaktif Gradio & Human-Agency ([app.py](app.py))**
    - Dibangun menggunakan `gr.Blocks` & `gr.Chatbot` (Gradio 6.x) dengan `demo.queue()` non-blocking dan 4 tab terintegrasi:
-     - **Tab 1 (`AI Copilot & Transparansi ReAct`)**: Streaming token jawaban final secara *real-time*, manajemen sesi *multi-turn*, panel kutipan dokumen terhubung (*Grounded Sources*) interaktif dengan skor relevansi, *accordion* jejak pemikiran agen (`<details>` terstruktur di chat + `gr.Accordion`), indikator status server & eksekusi alat MCP (*Online/Offline*, *Idle / Memanggil Tool / Selesai / Error*, serta riwayat panggilan per respons), 5 skenario cepat + `gr.Examples`, kontrol *Human-in-the-Loop* (Stop/Batal dengan pembersihan UI, Reset Sesi, Ambang OOD, pemilihan model, API key opsional per sesi, dan ekspor log audit `.md`).
-     - **Tab 2 (`M1: Optimasi Rute UCS`)**: Simulator interaktif rute UCS + visualisasi graf.
-     - **Tab 3 (`M2: Penjadwalan CSP & GA`)**: Simulator penjadwalan staf evaluator klaim skala kecil (24 slot) & besar (84 slot).
-     - **Tab 4 (`M3 & M4: RAG SOP & Data Klaim`)**: Inspektor pencarian semantik ChromaDB + uji OOD, katalog korpus SOP, grafik distribusi status klaim SQLite, serta pembaruan status klaim *Human-in-the-Loop*.
+     - **Tab 1 (`💬 Asisten AI Klaim`)**: Streaming token jawaban final secara *real-time*, manajemen sesi *multi-turn*, 5 tombol skenario cepat + `gr.Examples`, kontrol *Human-in-the-Loop* (Kirim/Enter, Hentikan dengan pembersihan UI, Chat Baru), serta panel kanan berbasis sub-tab yang rapi (`📚 Sumber SOP`, `🔌 Alat MCP & Log`, `🧠 Cara AI Berpikir`, dan `⚙️ Pengaturan`).
+     - **Tab 2 (`🗺️ Simulasi Alur Verifikasi (M1)`)**: Simulator interaktif rute UCS + peta graf alur verifikasi.
+     - **Tab 3 (`👥 Penjadwalan Tim Evaluator (M2)`)**: Simulator penjadwalan staf evaluator klaim skala kecil (24 slot) & besar (84 slot).
+     - **Tab 4 (`📂 Data Klaim & Basis SOP (M3–M4)`)**: Inspektor pencarian semantik ChromaDB + uji ambang relevansi, katalog korpus SOP, grafik distribusi status klaim SQLite, serta pembaruan status klaim *Human-in-the-Loop*.
 
 ---
 
